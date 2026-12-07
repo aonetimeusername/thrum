@@ -162,7 +162,9 @@ final class SpeakerMode: ObservableObject {
         let hopTicks = UInt64(Self.style.hopMS * 1_000_000) * UInt64(timebase.denom) / UInt64(timebase.numer)
         var deadline = mach_absolute_time()
         var lastWasSilent = true
+        var smoothLevel = 0.0
         while !stopRequested {
+            var hopTicksNow = hopTicks
             lock.lock()
             let n = ring.count, end = written
             for i in 0..<window.count {
@@ -174,10 +176,30 @@ final class SpeakerMode: ObservableObject {
             lock.unlock()
             let tones: [SpeakerTone]
             var pulse = 0.0
+            var frameStyle = Self.style
             switch sound {
             case .melody:
                 let note = window.withUnsafeBufferPointer { melody.track($0.baseAddress!) }
-                tones = note.map { [SpeakerTone(hz: $0.hz, amp: 0.12 + 0.12 * $0.level, square: true)] } ?? []
+                if let note {
+                    // Fast attack, ~50 ms release, so the line breathes with the singer.
+                    smoothLevel = max(note.level, smoothLevel * 0.85)
+                    let a = 0.07 + 0.15 * smoothLevel
+                    // A soft voice: the fundamental with a little second and third harmonic, no square-wave buzz.
+                    tones = [SpeakerTone(hz: note.hz, amp: a),
+                             SpeakerTone(hz: note.hz * 2, amp: a * 0.35),
+                             SpeakerTone(hz: note.hz * 3, amp: a * 0.15)]
+                    // Frames last a whole number of the note's periods, so the tone runs on without a click
+                    // at every frame boundary (the harmonics fit the same frame).
+                    let units = TrackpadSpeaker.periodUnits(note.hz)
+                    var periods = max(1, Int((Self.style.hopMS * TrackpadSpeaker.unitsPerMS / Double(units)).rounded()))
+                    while periods * units > 255 && periods > 1 { periods -= 1 }
+                    let hopMS = Double(periods * units) / TrackpadSpeaker.unitsPerMS
+                    frameStyle = SpeakerStyle(hopMS: hopMS, baseMS: 8, toneMS: nil)
+                    hopTicksNow = UInt64(hopMS * 1_000_000) * UInt64(timebase.denom) / UInt64(timebase.numer)
+                } else {
+                    smoothLevel *= 0.85
+                    tones = []
+                }
                 if kick > 0 { pulse = 18 + 22 * kick }
             case .mix:
                 tones = window.withUnsafeBufferPointer {
@@ -185,13 +207,13 @@ final class SpeakerMode: ObservableObject {
                 }
             }
             if !tones.isEmpty || pulse > 0 || !lastWasSilent {
-                speaker.send(tones, style: Self.style, volume: volume, pulse: pulse)
+                speaker.send(tones, style: frameStyle, volume: volume, pulse: pulse)
                 framesSent = speaker.framesSent
             }
             lastWasSilent = tones.isEmpty && pulse == 0
-            deadline += hopTicks
+            deadline += hopTicksNow
             let now = mach_absolute_time()
-            if now > deadline + 4 * hopTicks { deadline = now }   // fell behind (sleep, load): resync
+            if now > deadline + 4 * hopTicksNow { deadline = now }   // fell behind (sleep, load): resync
             mach_wait_until(deadline)
         }
         speaker.send([], style: Self.style)

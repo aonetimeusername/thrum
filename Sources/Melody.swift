@@ -8,9 +8,10 @@ import Foundation
 /// two frames in a row. The trackpad then plays that note like an old phone ringtone.
 final class MelodyTracker {
     struct Note: Equatable {
-        let midi: Int
-        let level: Double      // 0...1, how clearly the melody stands out right now
-        var hz: Double { 440 * pow(2, Double(midi - 69) / 12) }
+        let midi: Int          // nearest semitone, used to decide when the note changes
+        let level: Double      // 0...1, loudness of the lead's own fundamental right now
+        var exactHz: Double?   // the measured pitch (vibrato, slides); nil = the semitone itself
+        var hz: Double { exactHz ?? 440 * pow(2, Double(midi - 69) / 12) }
     }
 
     let analyzer: PartialAnalyzer
@@ -28,6 +29,7 @@ final class MelodyTracker {
     private var challenger: Int?
     private var challengerFrames = 0
     private var runningMax = 1e-6
+    private var loudest = 1e-6        // running maximum of the fundamental's amplitude
     private var lastMIDI: Double?
 
     init(sampleRate: Double) {
@@ -83,8 +85,12 @@ final class MelodyTracker {
         runningMax = max(bestScore, runningMax * 0.996)
         guard bestScore > runningMax * Self.voicing else { return hold(nil) }
         lastMIDI = bestMIDI
-        let level = min(1, bestScore / runningMax)
-        return hold(Note(midi: Int(bestMIDI.rounded()), level: level))
+        // The real pitch and loudness come from the lead's own fundamental peak, if there is one.
+        let f0 = 440 * pow(2, (bestMIDI - 69) / 12)
+        let own = strong.filter { abs(12 * log2($0.hz / f0)) < 0.6 }.max { $0.amp < $1.amp }
+        loudest = max(own?.amp ?? 0, loudest * 0.998)
+        let level = own.map { min(1, ($0.amp / loudest).squareRoot()) } ?? min(1, bestScore / runningMax) * 0.6
+        return hold(Note(midi: Int(bestMIDI.rounded()), level: level, exactHz: own?.hz))
     }
 
     /// A new note has to win two frames in a row; a gap of one frame doesn't end a note.
