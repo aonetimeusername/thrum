@@ -71,6 +71,7 @@ final class AppModel: ObservableObject {
     @Published var hasSeenWelcome: Bool { didSet { if persist { defaults.set(hasSeenWelcome, forKey: "hasSeenWelcome") } } }
     @Published var checkUpdates: Bool { didSet { if persist { defaults.set(checkUpdates, forKey: "checkUpdates") }; if checkUpdates && started { updater.checkIfDue() } } }
 
+    @Published var showUncorkCard = false
     @Published var launchAtLogin = false
     @Published var accessibilityGranted = AXIsProcessTrusted()
     @Published var testStatus = ""
@@ -119,6 +120,7 @@ final class AppModel: ObservableObject {
     /// A typical, good-looking state for screenshots. Never saved.
     func showcase() {
         persist = false
+        showUncorkCard = false
         scrollOn = true; zoomOn = true; swipeOn = true; edgesOn = true
         hoverOn = false; textureOn = false
         musicOn = true
@@ -176,10 +178,21 @@ final class AppModel: ObservableObject {
         input.start()
         speaker.onStoppedBySelf = { [weak self] in self?.speakerOn = false }
         apply()
-        // One-launch switches, e.g. `open -a Thrum --args -registerLoginItem YES`.
-        if defaults.bool(forKey: "registerLoginItem") { setLaunchAtLogin(true) }
-        if defaults.bool(forKey: "speakerOnAtLaunch") { speakerAcknowledged = true; speakerOn = true }
+        // `open -a Thrum --args -registerLoginItem YES` (launch argument only, never a stored setting).
+        if defaults.volatileDomain(forName: UserDefaults.argumentDomain)["registerLoginItem"] != nil,
+           defaults.bool(forKey: "registerLoginItem") {
+            setLaunchAtLogin(true)
+        }
         if checkUpdates { updater.checkIfDue() }
+        if defaults.double(forKey: UncorkPromo.firstLaunchKey) == 0 {
+            defaults.set(Date().timeIntervalSince1970, forKey: UncorkPromo.firstLaunchKey)
+        }
+        showUncorkCard = UncorkPromo.cardDue()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            guard let self, self.persist else { return }
+            let due = UncorkPromo.cardDue()
+            if self.showUncorkCard != due { self.showUncorkCard = due }
+        }
 
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -211,6 +224,17 @@ final class AppModel: ObservableObject {
         if statsLine != line { statsLine = line }
         let trusted = AXIsProcessTrusted()
         if accessibilityGranted != trusted { accessibilityGranted = trusted }
+    }
+
+    /// "place" ends up in the link (?src=thrum-<place>).
+    func openUncork(_ place: String) {
+        NSWorkspace.shared.open(UncorkPromo.url(place))
+        if place == "card" { dismissUncorkCard() }
+    }
+
+    func dismissUncorkCard() {
+        defaults.set(true, forKey: UncorkPromo.doneKey)
+        showUncorkCard = false
     }
 
     func askForAccessibility() {

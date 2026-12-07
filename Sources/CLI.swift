@@ -17,6 +17,8 @@ enum CLI {
       --watch [seconds]               run the effects headless and log counters every second
       --speaker <audio> [seconds] [offset]
                                       experimental: play a file through the trackpad (THRUM_DRY=1: stats only)
+      --speaker-tune                  experimental: a known tune twice (8 ms frames, then frames locked to
+                                      the note's period); starts when four fingers rest on the trackpad
       --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1)
       --render-welcome <out.png>      the welcome window as a PNG
       --render-hero <out.png>         the README / site banner
@@ -38,6 +40,7 @@ enum CLI {
         case "--selftest": return SelfTest.run()
         case "--watch": return watch(Double(rest.first ?? "") ?? 20)
         case "--speaker": return speakerPlay(rest)
+        case "--speaker-tune": return speakerTune()
         case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
         case "--render-welcome": return Render.welcome(to: rest.first ?? "welcome.png")
         case "--render-hero": return Render.hero(to: rest.first ?? "hero.png")
@@ -170,6 +173,56 @@ enum CLI {
     }
 
     // MARK: trackpad as a speaker (experimental)
+
+    /// Beethoven's "Ode to Joy", first phrase (public domain), one voice.
+    static let odeToJoy: [(hz: Double, beats: Double)] = {
+        let c = 523.25, d = 587.33, e = 659.26, f = 698.46, g = 783.99
+        return [(e, 1), (e, 1), (f, 1), (g, 1), (g, 1), (f, 1), (e, 1), (d, 1),
+                (c, 1), (c, 1), (d, 1), (e, 1), (e, 1.5), (d, 0.5), (d, 2)]
+    }()
+
+    /// One note: fixed 8 ms frames, or frames that last a whole number of the note's periods,
+    /// so every frame ends where the next one starts in phase.
+    static func noteFrames(_ hz: Double, seconds: Double, locked: Bool) -> (frames: [[SpeakerTone]], style: SpeakerStyle) {
+        let tone = [SpeakerTone(hz: hz, amp: 0.2, square: true)]
+        guard locked else {
+            let style = SpeakerStyle(hopMS: 8, baseMS: 8, toneMS: nil)
+            return (Array(repeating: tone, count: max(1, Int(seconds * 1000 / 8))), style)
+        }
+        let units = TrackpadSpeaker.periodUnits(hz)
+        var periods = max(1, Int((8 * TrackpadSpeaker.unitsPerMS / Double(units)).rounded()))
+        while periods * units > 255 && periods > 1 { periods -= 1 }
+        let hopMS = Double(periods * units) / TrackpadSpeaker.unitsPerMS
+        let style = SpeakerStyle(hopMS: hopMS, baseMS: 8, toneMS: nil)
+        return (Array(repeating: tone, count: max(1, Int(seconds * 1000 / hopMS))), style)
+    }
+
+    private static func speakerTune() -> Int32 {
+        guard let speaker = TrackpadSpeaker() else { print("actuator not available"); return 1 }
+        TouchMonitor.shared.start()
+        Log.write("tune test armed: rest four fingers on the trackpad for a second (waiting up to 15 minutes)")
+        let deadline = Date().addingTimeInterval(900)
+        var held = 0.0
+        while held < 0.8 && Date() < deadline {
+            usleep(20_000)
+            held = TouchMonitor.shared.fingerCount >= 4 ? held + 0.02 : 0
+        }
+        guard Date() < deadline else { Log.write("tune test: no four-finger hold, stopping"); return 1 }
+        while TouchMonitor.shared.fingerCount > 0 && Date() < deadline { usleep(20_000) }
+        usleep(700_000)
+        let beat = 0.4
+        for (index, locked) in [false, true].enumerated() {
+            Log.write("▶ \(index + 1): \(locked ? "frames locked to the note's period" : "fixed 8 ms frames")")
+            for note in odeToJoy {
+                let part = noteFrames(note.hz, seconds: note.beats * beat - 0.03, locked: locked)
+                speaker.play(part.frames, style: part.style, volume: 1)
+                usleep(30_000)
+            }
+            usleep(1_500_000)
+        }
+        Log.write("tune test done: frames sent \(speaker.framesSent), failed \(speaker.framesFailed), late \(speaker.lateFrames)")
+        return speaker.framesFailed == 0 ? 0 : 1
+    }
 
     private static func speakerPlay(_ rest: [String]) -> Int32 {
         guard let path = rest.first else { print("--speaker <audio> [seconds] [offset]"); return 2 }

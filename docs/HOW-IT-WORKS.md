@@ -115,6 +115,6 @@ Every 8 ms Thrum takes the newest 2048 samples, runs an FFT and picks up to five
 
 A frame call blocks for about 3.6 ms, so 125 frames per second leave room to spare. Locally, 1801 frames in a row went out with no errors.
 
-The sum of tone amplitudes is capped at 0.29, the strongest tone in the factory table. With ten tones (possible by sending the report directly, which Thrum doesn't do) songs became harder to recognise, not easier. Five it is.
+The sum of tone amplitudes is capped at 0.29, the strongest tone in the factory table. The result is honestly not good: you hear that music is playing and feel the rhythm, but in a full mix the song is hard to recognise. Ten tones (possible by sending the report directly, which Thrum doesn't do) made it worse, not better.
 
 The open question is the motor's health: the factory waveforms are clicks of a few milliseconds, and this mode keeps it busy without a pause. Hence the warning, the volume limit and the five-minute auto-off.

@@ -39,7 +39,7 @@ The app is signed with a Developer ID and notarized by Apple. Two permissions ar
 
 ## The experiment: a trackpad that plays music
 
-Under **Experiments** there is a switch that turns the trackpad into a small speaker. Every 8 ms Thrum takes the five loudest frequencies of what's playing (125 Hz to 4 kHz) and hands them to the motor as tones. It sounds like a phone from 2005: the melody and the voice come through, the bass doesn't.
+Under **Experiments** there is a switch that turns the trackpad into a small speaker. Every 8 ms Thrum takes the five loudest frequencies of what's playing (125 Hz to 4 kHz) and hands them to the motor as tones. Be warned that it's a toy. You can hear that music is playing and feel its rhythm, but in a full mix you will rarely recognise the song.
 
 Before you try it, know that in this mode the motor works without a single break, and nobody, including us, knows what that does to it over months. So the mode is quiet by default, stays below the strongest tone in Apple's own waveform table, asks you to confirm the first time and switches itself off after five minutes. Use it to show friends, not as your speaker.
 
@@ -81,4 +81,4 @@ That builds `build/Thrum.app` for your Mac and runs the self-test (gestures, scr
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Made by [NAZAROFF.STUDIO](https://nazaroff.studio). We also make [Uncork](https://uncorkmac.com/?src=thrum), a free app that runs Windows games from your Steam library on Apple Silicon Macs.
+MIT, see [LICENSE](LICENSE). Made by [NAZAROFF.STUDIO](https://nazaroff.studio). We also make [Uncork](https://uncorkmac.com/?src=thrum-github), a free app that runs Windows games from your Steam library on Apple Silicon Macs.

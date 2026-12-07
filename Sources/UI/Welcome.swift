@@ -9,7 +9,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(spacing: 20) {
             VStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: AppIcon.image)
                     .resizable()
                     .interpolation(.high)
                     .frame(width: 104, height: 104)
@@ -70,6 +70,16 @@ struct WelcomeView: View {
                 }
             }
 
+            if UncorkPromo.relevant {
+                Button {
+                    model.openUncork("welcome")
+                } label: {
+                    Text(tr("From the makers of Uncork, which runs Windows games from Steam on your Mac →",
+                            "От авторов Uncork, который запускает Windows-игры из Steam на маке →"))
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.link)
+            }
             Text(tr("Needs a Force Touch trackpad. Thrum talks to the haptic motor through private macOS interfaces, so a future macOS update may break it.",
                     "Нужен трекпад с Force Touch. Thrum говорит с вибромотором через закрытые интерфейсы macOS, поэтому будущее обновление macOS может его сломать."))
                 .font(.system(size: 10.5))

@@ -45,6 +45,16 @@ struct ThrumSwitch: ToggleStyle {
     }
 }
 
+/// The app icon read from the bundle's own file: the system icon cache can serve an older picture.
+enum AppIcon {
+    static let image: NSImage = {
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let image = NSImage(contentsOf: url) {
+            return image
+        }
+        return NSApp.applicationIconImage
+    }()
+}
+
 /// A rounded square with a white SF Symbol, like the icons in System Settings.
 struct IconTile: View {
     let symbol: String

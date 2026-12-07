@@ -61,7 +61,7 @@ struct PanelView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image(nsImage: AppIcon.image)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 38, height: 38)
@@ -226,8 +226,43 @@ struct PanelView: View {
 
     // MARK: footer
 
+    private var uncorkCard: some View {
+        HStack(alignment: .top, spacing: 10) {
+            IconTile(symbol: "gamecontroller.fill", color: Color(red: 0.12, green: 0.61, blue: 0.94), size: 30)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(tr("Also from us: Uncork", "Ещё от нас: Uncork"))
+                    .font(.system(size: 13, weight: .semibold))
+                Text(tr("Runs Windows games from your Steam library on this Mac. Free, no Uncork account.",
+                        "Запускает Windows-игры из твоей библиотеки Steam на этом маке. Бесплатно, без аккаунта Uncork."))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    model.openUncork("card")
+                } label: {
+                    Text(tr("Take a look →", "Посмотреть →")).font(.system(size: 12, weight: .medium))
+                }
+                .buttonStyle(.link)
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 4)
+            Button {
+                model.dismissUncorkCard()
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(tr("Don't show again", "Больше не показывать"))
+            .accessibilityLabel(tr("Don't show again", "Больше не показывать"))
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.045)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.07), lineWidth: 1))
+    }
+
     private var footer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if model.showUncorkCard { uncorkCard.padding(.bottom, 4) }
             HStack(spacing: 8) {
                 Button {
                     model.demo()
@@ -275,7 +310,7 @@ struct PanelView: View {
             Button(tr("About Thrum", "О программе")) { showAbout() }
             Divider()
             Button(tr("Also from us: Uncork, Windows games on a Mac", "Ещё от нас: Uncork, игры с Windows на маке")) {
-                NSWorkspace.shared.open(URL(string: "https://uncorkmac.com/?src=thrum")!)
+                model.openUncork("menu")
             }
             Divider()
             Button(tr("Quit Thrum", "Выйти из Thrum")) { NSApp.terminate(nil) }
@@ -291,9 +326,15 @@ struct PanelView: View {
 
     private func showAbout() {
         let credits = NSMutableAttributedString(
-            string: tr("Haptic feedback for everything your trackpad touches.\nnazaroff.studio · github.com/\(Updater.repository)\n\nAlso from us: Uncork runs Windows games from your Steam library on Apple Silicon Macs. uncorkmac.com",
-                       "Вибро-отклик на всё, чего касается трекпад.\nnazaroff.studio · github.com/\(Updater.repository)\n\nЕщё от нас: Uncork запускает Windows-игры из библиотеки Steam на маках с Apple Silicon. uncorkmac.com"),
+            string: tr("Haptic feedback for everything your trackpad touches.\nnazaroff.studio · github.com/\(Updater.repository)",
+                       "Вибро-отклик на всё, чего касается трекпад.\nnazaroff.studio · github.com/\(Updater.repository)"),
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+        let uncork = NSMutableAttributedString(
+            string: tr("\n\nAlso from us: Uncork, Windows games from your Steam library on Apple Silicon Macs.",
+                       "\n\nЕщё от нас: Uncork, Windows-игры из библиотеки Steam на маках с Apple Silicon."),
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+        uncork.addAttribute(.link, value: UncorkPromo.url("about"), range: (uncork.string as NSString).range(of: "Uncork"))
+        credits.append(uncork)
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }

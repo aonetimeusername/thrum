@@ -16,10 +16,18 @@ enum Render {
         window.contentView = host
         host.frame = NSRect(origin: .zero, size: size)
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        // Second pass: views that measure themselves (the scrolling panel) settle after the first one.
+        let settled = host.fittingSize
+        if settled != size {
+            window.setContentSize(settled)
+            host.frame = NSRect(origin: .zero, size: settled)
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        }
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
         host.cacheDisplay(in: host.bounds, to: rep)
-        let image = NSImage(size: size)
+        let image = NSImage(size: host.bounds.size)
         image.addRepresentation(rep)
         return image
     }
@@ -38,11 +46,12 @@ enum Render {
     private static func prepareApp() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         AppModel.shared.showcase()
+        if ProcessInfo.processInfo.environment["THRUM_UNCORK"] == "1" { AppModel.shared.showUncorkCard = true }
     }
 
     private static func panelView(expand: Bool, dark: Bool) -> some View {
         let model = AppModel.shared
-        return PanelView(expandExperiments: expand, scrolls: false)
+        return PanelView(expandExperiments: expand, scrolls: ProcessInfo.processInfo.environment["THRUM_SCROLLS"] == "1")
             .environmentObject(model)
             .environmentObject(model.music)
             .environmentObject(model.speaker)
@@ -96,7 +105,7 @@ struct HeroView: View {
             HStack(alignment: .center, spacing: 56) {
                 VStack(alignment: .leading, spacing: 18) {
                     HStack(spacing: 18) {
-                        Image(nsImage: NSApp.applicationIconImage)
+                        Image(nsImage: AppIcon.image)
                             .resizable()
                             .interpolation(.high)
                             .frame(width: 112, height: 112)
