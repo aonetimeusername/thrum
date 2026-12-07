@@ -7,16 +7,12 @@ struct ThrumApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            PanelView()
-                .environmentObject(model)
-                .environmentObject(model.music)
-                .environmentObject(model.speaker)
-                .environmentObject(model.updater)
+            MenuContent(model: model, updater: model.updater)
         } label: {
             Image(systemName: model.enabled ? "hand.point.up.braille.fill" : "hand.point.up.braille")
                 .accessibilityLabel("Thrum")
         }
-        .menuBarExtraStyle(.window)
+        .menuBarExtraStyle(.menu)
     }
 }
 
@@ -26,5 +22,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !AppModel.shared.hasSeenWelcome {
             WelcomeWindow.show()
         }
+    }
+
+    /// Opening Thrum again from Finder or Spotlight while it runs shows the settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        SettingsWindow.show()
+        return false
     }
 }

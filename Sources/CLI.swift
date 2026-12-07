@@ -19,10 +19,17 @@ enum CLI {
                                       experimental: play a file through the trackpad (THRUM_DRY=1: stats only)
       --speaker-tune                  experimental: a known tune twice (8 ms frames, then frames locked to
                                       the note's period); starts when four fingers rest on the trackpad
-      --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1)
+      --scroll-probe [x y]            page-end check at a point (global, top-left), nothing scrolls:
+                                      a page never seen moving must answer "unknown", not "stuck"
+      --scroll-probe real [x y]       posts real 40 pt scrolls there (THRUM_SCROLLS, default 2) and
+                                      scrolls back: mid-page "moving", past the end "stuck".
+                                      THRUM_SCROLL_STYLE=trackpad: a finger-like glide down, then up
+                                      past the top (THRUM_SCROLL_EVENTS × 4 px, default 60)
+      --scroll-probe survey           what it would anchor to over every window on screen
+      --render-settings <out.png>     the settings window as a PNG (THRUM_LANG=en|ru)
       --render-welcome <out.png>      the welcome window as a PNG
       --render-hero <out.png>         the README / site banner
-      --render-dmg-background <out.png> [scale]
+      --render-dmg-background <out.png>
                                       background picture for the disk image
     """
 
@@ -42,10 +49,11 @@ enum CLI {
         case "--speaker": return speakerPlay(rest)
         case "--speaker-tune": return speakerTune()
         case "--melody": return melody(rest)
-        case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
+        case "--scroll-probe": return scrollProbe(rest)
+        case "--render-settings", "--render-panel": return Render.settings(to: rest.first ?? "settings.png")
         case "--render-welcome": return Render.welcome(to: rest.first ?? "welcome.png")
         case "--render-hero": return Render.hero(to: rest.first ?? "hero.png")
-        case "--render-dmg-background": return Render.dmgBackground(to: rest.first ?? "dmg.png", scale: Double(rest.dropFirst().first ?? "") ?? 1)
+        case "--render-dmg-background": return Render.dmgBackground(to: rest.first ?? "dmg.png")
         default:
             print("unknown flag \(args[1])\n\n\(usage)")
             return 2
@@ -162,7 +170,7 @@ enum CLI {
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { timer in
             tick += 1
             let s = HapticEngine.shared.stats
-            Log.write("t=\(tick)s touch frames \(TouchMonitor.shared.frames) fingers \(TouchMonitor.shared.fingerCount) events \(model.input.events) | pulses sent \(s.sent) no-finger \(s.droppedNoTouch) busy \(s.droppedBusy) failed \(s.failed) \(s.lastError) | edges \(model.input.edges.hits) zoom \(model.gestures.zoomTicks) rotate \(model.gestures.rotateTicks) swipe \(model.gestures.swipeTicks)")
+            Log.write("t=\(tick)s touch frames \(TouchMonitor.shared.frames) fingers \(TouchMonitor.shared.fingerCount) events \(model.input.events) | pulses sent \(s.sent) no-finger \(s.droppedNoTouch) busy \(s.droppedBusy) failed \(s.failed) \(s.lastError) | scroll ticks \(model.input.scroll.ticks) silenced \(model.input.scroll.silenced) end knocks \(model.input.scroll.endKnocks) | edges \(model.input.edges.hits) zoom \(model.gestures.zoomTicks) rotate \(model.gestures.rotateTicks) swipe \(model.gestures.swipeTicks)")
             if Double(tick) >= seconds {
                 timer.invalidate()
                 Log.flush()
@@ -243,6 +251,91 @@ enum CLI {
         }
         let voiced = notes.compactMap { $0 }.count
         print(String(format: "%d frames, %d%% with a note, analysed in %.2f s", notes.count, voiced * 100 / max(notes.count, 1), Date().timeIntervalSince(start)))
+        return 0
+    }
+
+    private static func scrollProbe(_ rest: [String]) -> Int32 {
+        guard AXIsProcessTrusted() else { print("no Accessibility access: the page-end check is off"); return 1 }
+        var args = rest
+        let mode = args.first.flatMap { ["real", "survey"].contains($0) ? $0 : nil }
+        if mode != nil { args.removeFirst() }
+        if mode == "survey" { return scrollSurvey() }
+        var point = CGEvent(source: nil)?.location ?? .zero
+        if args.count >= 2, let x = Double(args[0]), let y = Double(args[1]) { point = CGPoint(x: x, y: y) }
+        let probe = ScrollMotionProbe()
+        probe.debug = true
+        let first = probe.look(scrolled: .zero, at: point)
+        print("at \(Int(point.x)),\(Int(point.y)): \(first)  \(probe.anchorSummary)")
+        let down = CGVector(dx: 0, dy: -40)
+        if mode == "real" {
+            func post(_ dy: Int32) {
+                guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) else { return }
+                e.location = point
+                e.post(tap: .cghidEventTap)
+            }
+            if ProcessInfo.processInfo.environment["THRUM_SCROLL_STYLE"] == "trackpad" {
+                // Like a finger: 4 px every 10 ms with scroll phases, a look every 60 ms, then the same way back.
+                let events = Int(ProcessInfo.processInfo.environment["THRUM_SCROLL_EVENTS"] ?? "") ?? 60
+                func glide(_ dy: Int32, look: Bool, count: Int = events) {
+                    var scrolled = CGVector.zero
+                    for i in 0..<count {
+                        guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) else { return }
+                        e.location = point
+                        e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                        e.setIntegerValueField(.scrollWheelEventScrollPhase, value: i == 0 ? 1 : (i == count - 1 ? 4 : 2))
+                        e.post(tap: .cghidEventTap)
+                        scrolled.dy += Double(dy)
+                        usleep(10_000)
+                        if look && i % 6 == 5 {
+                            let v = probe.look(scrolled: scrolled, at: point)
+                            if case .verdict = v { scrolled = .zero }
+                            if case .anchored = v { scrolled = .zero }
+                            if case .verdict(let state) = v { print("  t=\(i * 10 + 10) ms: \(state)") }
+                        }
+                    }
+                }
+                print("down:")
+                glide(-4, look: true)
+                usleep(300_000)
+                print("back up and on past the top:")
+                glide(4, look: true, count: events * 2)
+                return 0
+            }
+            let steps = Int(ProcessInfo.processInfo.environment["THRUM_SCROLLS"] ?? "") ?? 2
+            var verdicts: [String] = []
+            for _ in 0..<steps {
+                post(-40)
+                usleep(UInt32(Int(ProcessInfo.processInfo.environment["THRUM_SCROLL_WAIT"] ?? "") ?? 350) * 1000)
+                let v = probe.look(scrolled: down, at: point)
+                verdicts.append("\(v)")
+                print("after a real 40 pt scroll: \(v)")
+            }
+            post(Int32(40 * steps))          // put the page back
+            usleep(200_000)
+            return verdicts.first?.contains("moving") == true ? 0 : 1
+        }
+        usleep(900_000)       // longer than the stuck window of an area never seen moving
+        let second = probe.look(scrolled: down, at: point)
+        print("after a pretend 40 pt scroll: \(second)")
+        if case .verdict(.unknown) = second { return 0 }
+        return 1
+    }
+
+    /// Anchors over every ordinary window on screen. Reads only; nothing scrolls.
+    private static func scrollSurvey() -> Int32 {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for info in list where (info[kCGWindowLayer as String] as? Int) == 0 {
+            guard let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                  bounds.width >= 300, bounds.height >= 300 else { continue }
+            let owner = info[kCGWindowOwnerName as String] as? String ?? "?"
+            for (fx, fy) in [(0.5, 0.5), (0.25, 0.6), (0.75, 0.4)] {
+                let point = CGPoint(x: bounds.minX + bounds.width * fx, y: bounds.minY + bounds.height * fy)
+                let probe = ScrollMotionProbe()
+                let outcome = probe.restart(at: point)
+                print("\(owner) @\(Int(point.x)),\(Int(point.y)) window \(Int(bounds.width))x\(Int(bounds.height)): \(outcome)  \(probe.anchorSummary)")
+            }
+        }
         return 0
     }
 

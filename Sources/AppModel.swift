@@ -23,6 +23,7 @@ final class AppModel: ObservableObject {
     @Published var scrollOn: Bool { didSet { save(scrollOn, "scrollOn") } }
     @Published var scrollStep: Double { didSet { save(scrollStep, "scrollStep") } }
     @Published var scrollStrength: Double { didSet { save(scrollStrength, "scrollStrength") } }
+    @Published var scrollStopAtEnd: Bool { didSet { save(scrollStopAtEnd, "scrollStopAtEnd"); if scrollStopAtEnd && persist && started && !accessibilityGranted { askForAccessibility() } } }
 
     @Published var zoomOn: Bool { didSet { save(zoomOn, "zoomOn") } }
     @Published var zoomStrength: Double { didSet { save(zoomStrength, "zoomStrength") } }
@@ -81,6 +82,7 @@ final class AppModel: ObservableObject {
         scrollOn = bool("scrollOn", true)
         scrollStep = double("scrollStep", 50)
         scrollStrength = double("scrollStrength", 0.8)
+        scrollStopAtEnd = bool("scrollStopAtEnd", true)
         zoomOn = bool("zoomOn", true)
         zoomStrength = double("zoomStrength", 0.9)
         swipeOn = bool("swipeOn", true)
@@ -116,9 +118,14 @@ final class AppModel: ObservableObject {
     func showcase() {
         persist = false
         showUncorkCard = false
-        scrollOn = true; zoomOn = true; swipeOn = true; edgesOn = true
+        enabled = true; masterStrength = 1.0; requireTouch = true
+        scrollOn = true; scrollStep = 50; scrollStrength = 0.8; scrollStopAtEnd = true
+        zoomOn = true; zoomStrength = 0.9
+        swipeOn = true; swipeStrength = 1.0
+        edgesOn = true; edgesStrength = 1.0
         hoverOn = false; textureOn = false
-        musicOn = true
+        musicOn = true; musicStrength = 1.0; musicSensitivity = 0.5; musicMode = .rhythm; musicOffset = 0
+        checkUpdates = true; launchAtLogin = true
         accessibilityGranted = true
         music.showcase()
     }
@@ -134,6 +141,7 @@ final class AppModel: ObservableObject {
         input.scroll.enabled = scrollOn
         input.scroll.step = scrollStep
         input.scroll.strength = scrollStrength
+        input.scroll.stopAtEnd = scrollStopAtEnd
         input.edges.enabled = edgesOn
         input.edges.strength = edgesStrength
         input.hover.enabled = hoverOn
@@ -180,6 +188,9 @@ final class AppModel: ObservableObject {
             setLaunchAtLogin(true)
         }
         if checkUpdates { updater.checkIfDue() }
+        if hasSeenWelcome {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.askForAccessibilityOnce() }
+        }
         if defaults.double(forKey: UncorkPromo.firstLaunchKey) == 0 {
             defaults.set(Date().timeIntervalSince1970, forKey: UncorkPromo.firstLaunchKey)
         }
@@ -207,10 +218,16 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Per-effect counters, for the panel and the log.
+    /// Something that is switched on can't work until Accessibility is allowed.
+    var needsAccessibility: Bool {
+        !accessibilityGranted && (hoverOn || (scrollOn && scrollStopAtEnd))
+    }
+
+    /// Per-effect counters, for the settings window and the log.
     var effectCounters: String {
         let g = gestures
-        return "scroll \(input.scroll.ticks), zoom \(g.zoomTicks), rotate \(g.rotateTicks), swipe \(g.swipeTicks), edges \(input.edges.hits), vetoed \(g.vetoed)"
+        let s = input.scroll
+        return "scroll \(s.ticks) (quiet at page end \(s.silenced), end knocks \(s.endKnocks)), zoom \(g.zoomTicks), rotate \(g.rotateTicks), swipe \(g.swipeTicks), desktop walls \(g.wallKnocks), edges \(input.edges.hits), vetoed \(g.vetoed)"
     }
 
     private func refreshStats() {
@@ -234,8 +251,16 @@ final class AppModel: ObservableObject {
     }
 
     func askForAccessibility() {
+        if persist { defaults.set(true, forKey: "accessibilityAsked") }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         accessibilityGranted = AXIsProcessTrustedWithOptions(options)
+    }
+
+    /// macOS asks once by itself: after the welcome window, or on the first start of a version
+    /// that needs the permission for something already switched on (the end of a page).
+    func askForAccessibilityOnce() {
+        guard persist, needsAccessibility, !defaults.bool(forKey: "accessibilityAsked") else { return }
+        askForAccessibility()
     }
 
     func setLaunchAtLogin(_ on: Bool) {

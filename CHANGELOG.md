@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 (8 December 2026)
+
+- Scrolling knows where the page ends. The ticks stop there and you feel one knock instead of ticking on into nothing. This needs Accessibility access, which Thrum now asks for once; without it scrolling ticks as before.
+- A swipe toward a desktop that doesn't exist knocks instead of thumping. Swipes switched off in Trackpad settings, and three-finger swipes while three-finger drag is on, stay silent.
+- The menu bar icon opens a plain macOS menu with the switches; everything else moved to a Settings window (⌘,).
+- New look for the settings and welcome windows: black, Didot, no colour except the green and red status dots.
+
 ## 1.0.0 (7 December 2026)
 
 First public release.

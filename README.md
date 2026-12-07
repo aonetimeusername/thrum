@@ -4,15 +4,15 @@
 
 There is a motor under your MacBook's trackpad. It fakes the click you feel when you press, and that's about all it does all day. Thrum gives it more work: a tick as you scroll, a detent as you pinch, a thump when a desktop swipe lands, a knock when the pointer hits the edge of the screen and, if you ask for it, the beat of whatever your Mac is playing.
 
-**[Download Thrum 1.0](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg)** · macOS 14.2 or later · a Force Touch trackpad · free, MIT · [Читать по-русски](README.ru.md)
+**[Download Thrum](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg)** · macOS 14.2 or later · a Force Touch trackpad · free, MIT · [Читать по-русски](README.ru.md)
 
 ## What you feel
 
 | Effect | What happens |
 |---|---|
-| **Scroll** | A fine tick every 50 points of scrolling, like a wheel with notches. The spacing is adjustable. Momentum scrolling goes quiet once your finger leaves the glass. |
+| **Scroll** | A fine tick every 50 points of scrolling, like a wheel with notches. The spacing is adjustable. When the page can't go any further, the ticks stop and you feel one knock, the way a wheel hits its end (in Chrome and Electron apps about a second later, because they report the page's position late). Momentum scrolling goes quiet once your finger leaves the glass. |
 | **Pinch & rotate** | A detent every 12 % of zoom and every 15° of rotation. Thrum reads the raw finger positions, so it works in any app. |
-| **Swipes** | One thump once a three- or four-finger swipe has travelled about 22 mm, roughly where macOS switches desktops or opens Mission Control. |
+| **Swipes** | One thump once a three- or four-finger swipe has travelled about 22 mm, roughly where macOS switches desktops or opens Mission Control. On the last desktop you get a knock instead, because there is nowhere to go. Swipes you have switched off in Trackpad settings stay silent. |
 | **Screen edges** | A knock when the pointer runs into an edge that has no other display behind it, and a heavier one in the corners. |
 | **Feel buttons** | A tap when the pointer slides onto a button, link, menu item or Dock icon. Off by default, needs Accessibility access. |
 | **Ribbed pointer** | A faint ripple while the pointer moves. Off by default. It's there because it's fun. |
@@ -21,25 +21,25 @@ There is a motor under your MacBook's trackpad. It fakes the click you feel when
 Every effect has its own switch and strength. When no finger is on the trackpad Thrum stays still, because then you would only hear the motor tick instead of feeling it.
 
 <p align="center">
-  <img src="docs/media/panel-en-dark.png" width="368" alt="The Thrum panel in the menu bar">
+  <img src="docs/media/settings-en.png" width="380" alt="Thrum settings">
   &nbsp;
-  <img src="docs/media/welcome-en-light.png" width="420" alt="The welcome window">
+  <img src="docs/media/welcome-en.png" width="420" alt="The welcome window">
 </p>
 
 ## Install
 
 1. [Download Thrum.dmg](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg), open it and drag Thrum into Applications.
-2. Open Thrum. The welcome window shows once; after that Thrum lives in the menu bar under a hand icon.
+2. Open Thrum. The welcome window shows once; after that Thrum lives in the menu bar under a hand icon. The switches are right in its menu, the finer settings under **Settings…**.
 3. Rest a finger on the trackpad and press **Feel it**.
 
-The app is signed with a Developer ID and notarized by Apple. Two permissions are optional, and macOS asks for them only when you switch on the effect that needs them:
+The app is signed with a Developer ID and notarized by Apple. Thrum asks for two permissions, each once, and works without them, only with less:
 
-- **Accessibility**, for *Feel buttons*: Thrum asks the app under the pointer what kind of element is there.
+- **Accessibility**, to tell where a page ends and for *Feel buttons*: Thrum asks the app under the pointer what kind of element is there and whether it moved when you scrolled. Without it, scrolling ticks all the way, end of page or not.
 - **System Audio Recording**, for *Beat haptics* and the speaker experiment: the sound is analysed in memory and never written anywhere.
 
 ## The experiment: a trackpad that plays music
 
-Under **Experiments** there is a switch that turns the trackpad into a small speaker. In *Melody* mode Thrum follows the lead line of the song (a voice or a lead instrument) and plays it as one clear tone, like an old phone ringtone, with a soft pulse on every kick drum. *Whole mix* sends the five loudest frequencies of everything instead. Be warned that it's a toy. You can hear that music is playing and feel its rhythm, but in a full mix you will rarely recognise the song.
+Under **Experiment** in the settings there is a switch that turns the trackpad into a small speaker. In *Melody* mode Thrum follows the lead line of the song (a voice or a lead instrument) and plays it as one clear tone, like an old phone ringtone, with a soft pulse on every kick drum. *Whole mix* sends the five loudest frequencies of everything instead. Be warned that it's a toy. You can hear that music is playing and feel its rhythm, but in a full mix you will rarely recognise the song.
 
 Before you try it, know that in this mode the motor works without a single break, and nobody, including us, knows what that does to it over months. So the mode is quiet by default, keeps its tones below the strongest tone in Apple's own waveform table and its beat pulses within the strength of a normal click, asks you to confirm the first time and switches itself off after five minutes. Use it to show friends, not as your speaker.
 
@@ -57,7 +57,7 @@ Thrum talks to the motor through Apple's private MultitouchSupport framework. Th
 
 ## Privacy
 
-Thrum sends nothing anywhere except one request a day to GitHub to see whether a newer release exists. You can switch that off in the gear menu. No analytics, no account.
+Thrum sends nothing anywhere except one request a day to GitHub to see whether a newer release exists. You can switch that off in the settings. No analytics, no account.
 
 ## How it works
 

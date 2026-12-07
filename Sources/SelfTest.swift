@@ -13,6 +13,8 @@ enum SelfTest {
     static func run() -> Int32 {
         Log.echo = false
         gestures()
+        desktops()
+        scrollEnd()
         edges()
         beats()
         strengthMapping()
@@ -63,6 +65,8 @@ enum SelfTest {
               "rotate \(g.rotateTicks), zoom \(g.zoomTicks)")
 
         g = GestureEffect()
+        g.meaning = { _, _ in .pages }          // not tied to this Mac's desktops and settings
+        g.desktopPosition = { nil }
         var t = 0.0
         for round in 0..<2 {
             for i in 0...40 {
@@ -117,6 +121,173 @@ enum SelfTest {
     }
 
     // MARK: edges
+
+    /// Swipes against the trackpad settings and the list of desktops.
+    private static func desktops() {
+        check("desktop list: left goes to the next, right to the previous",
+              Desktops.canMove(index: 0, count: 3, fingersMovedLeft: true) && !Desktops.canMove(index: 0, count: 3, fingersMovedLeft: false)
+              && !Desktops.canMove(index: 2, count: 3, fingersMovedLeft: true))
+        var s = Desktops.Settings()
+        let defaults = Desktops.meaning(fingers: 3, horizontal: true, settings: s) == .desktops
+            && Desktops.meaning(fingers: 4, horizontal: false, settings: s) == .missionControl
+        s.threeFingerDrag = true; s.fourHorizontal = 0; s.threeHorizontal = 1
+        let changed = Desktops.meaning(fingers: 3, horizontal: true, settings: s) == .nothing
+            && Desktops.meaning(fingers: 4, horizontal: true, settings: s) == .nothing
+        check("swipe meaning follows the trackpad settings", defaults && changed)
+
+        func swipe(_ g: GestureEffect, dx: Double) {
+            var t = 0.0
+            for i in 0...40 {
+                let x = dx * Double(i) / 40
+                g.process([finger(1, 50 + x, 30), finger(2, 62 + x, 34), finger(3, 74 + x, 30)], now: t, surface: surface, play: false)
+                t += 0.008
+            }
+            for _ in 0..<30 { g.process([], now: t, surface: surface, play: false); t += 0.008 }
+        }
+        var g = GestureEffect()
+        g.activity = InputActivity()
+        g.meaning = { _, _ in .desktops }
+        g.desktopPosition = { (index: 2, count: 3) }
+        swipe(g, dx: -40)
+        check("swipe towards a desktop that doesn't exist knocks like a wall", g.swipeTicks == 0 && g.wallKnocks == 1,
+              "thumps \(g.swipeTicks), wall \(g.wallKnocks)")
+        g = GestureEffect()
+        g.activity = InputActivity()
+        g.meaning = { _, _ in .desktops }
+        g.desktopPosition = { (index: 0, count: 3) }
+        swipe(g, dx: -40)
+        check("swipe to the next desktop thumps", g.swipeTicks == 1 && g.wallKnocks == 0, "thumps \(g.swipeTicks), wall \(g.wallKnocks)")
+        g = GestureEffect()
+        g.activity = InputActivity()
+        g.meaning = { _, _ in .nothing }
+        swipe(g, dx: -40)
+        check("a swipe that is off in the settings does nothing", g.swipeTicks == 0 && g.wallKnocks == 0)
+    }
+
+    /// The page-end check on fake page elements.
+    private static func scrollEnd() {
+        final class Fake { var frame: CGRect; var area: Fake?; init(_ f: CGRect, area: Fake? = nil) { frame = f; self.area = area } }
+        func probe(window: CGRect, _ elements: [Fake], header: Fake? = nil) -> ScrollMotionProbe {
+            let p = ScrollMotionProbe()
+            let windowObject = Fake(window)
+            p.reader = ScrollMotionProbe.Reader(
+                element: { point in
+                    if let header, header.frame.contains(point) { return header }
+                    return elements.first { $0.frame.contains(point) }
+                },
+                frame: { ($0 as? Fake)?.frame },
+                window: { _ in windowObject },
+                same: { $0 === $1 },
+                area: { ($0 as? Fake)?.area ?? windowObject })
+            return p
+        }
+        func page(x: Double = 0, area: Fake? = nil) -> [Fake] {
+            (0..<40).map { Fake(CGRect(x: x, y: Double($0) * 60, width: 800, height: 60), area: area) }
+        }
+        func shift(_ items: [Fake], by dy: Double) { for e in items { e.frame.origin.y += dy } }
+        func verdict(_ o: ScrollMotionProbe.Outcome) -> ScrollMotionProbe.State? { if case .verdict(let v) = o { return v } else { return nil } }
+        let window = CGRect(x: 0, y: 0, width: 800, height: 900)
+        let pointer = CGPoint(x: 400, y: 300)
+        var t = 100.0
+        /// One look `dt` seconds after the previous one; `dy` is everything scrolled since the last verdict.
+        func look(_ p: ScrollMotionProbe, _ dy: Double, at point: CGPoint = pointer, after dt: Double = 0.06) -> ScrollMotionProbe.Outcome {
+            t += dt
+            return p.look(scrolled: CGVector(dx: 0, dy: dy), at: point, now: t)
+        }
+        func isWait(_ o: ScrollMotionProbe.Outcome) -> Bool { if case .wait = o { return true } else { return false } }
+
+        var items = page()
+        var p = probe(window: window, items)
+        _ = look(p, 0)                                            // anchors
+        shift(items, by: -40)
+        var outcome = look(p, -40)
+        check("page that follows the fingers counts as moving", verdict(outcome) == .moving)
+        outcome = look(p, -40)                                    // then nothing moves...
+        check("a page that just stopped is not judged at once", isWait(outcome))
+        outcome = look(p, -120, after: 1.0)                       // ...for a whole second of pushing
+        check("end of the page counts as stuck", verdict(outcome) == .stuck)
+
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        shift(items, by: -40)
+        _ = look(p, -40)
+        shift(items, by: -12)                                     // rubber band: a fraction of the scroll
+        outcome = look(p, -120, after: 1.0)
+        check("rubber-band stretch at the end counts as stuck", verdict(outcome) == .stuck)
+
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        outcome = look(p, -120, after: 1.0)                       // never seen moving: a canvas, a static pane
+        check("still content that never moved keeps ticking", verdict(outcome) == .unknown)
+
+        items = page()
+        let header = Fake(CGRect(x: 0, y: 250, width: 800, height: 100))   // pinned under the pointer
+        p = probe(window: window, items, header: header)
+        _ = look(p, 0)
+        shift(items, by: -40)
+        outcome = look(p, -40)
+        check("page scrolling under a pinned header still counts as moving", verdict(outcome) == .moving)
+
+        // Chromium refreshes positions about every 0.36 s while the page scrolls on.
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        var verdicts: [ScrollMotionProbe.State] = []
+        var since = 0.0
+        for step in 1...24 {
+            since -= 24
+            if step % 6 == 0 { shift(items, by: since) }          // the batch arrives
+            let o = look(p, since)
+            if let v = verdict(o) { verdicts.append(v); since = 0 }
+        }
+        check("batched position updates (Chromium) never read as stuck", !verdicts.contains(.stuck) && verdicts.contains(.moving),
+              "\(verdicts)")
+
+        // AppKit and Safari refresh at once: Thrum learns that and answers within a fifth of a second.
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        for _ in 0..<12 { shift(items, by: -24); _ = look(p, -24) }
+        var waited = 0.0
+        since = 0
+        outcome = .wait
+        while isWait(outcome) && waited < 2 { since -= 24; waited += 0.06; outcome = look(p, since) }
+        check("a page that refreshes at once is judged stuck within 0.2 s", verdict(outcome) == .stuck && waited <= 0.21,
+              String(format: "%.2f s", waited))
+        for _ in 0..<10 { since -= 24; outcome = look(p, since); if verdict(outcome) != nil { since = 0 } }   // keeps pushing
+        shift(items, by: 24)                                      // then scrolls back up
+        outcome = look(p, 24)
+        check("scrolling back from the end moves again", verdict(outcome) == .moving)
+        for _ in 0..<3 { shift(items, by: 24); _ = look(p, 24) }
+        waited = 0; since = 0; outcome = .wait
+        while isWait(outcome) && waited < 2 { since += 24; waited += 0.06; outcome = look(p, since) }
+        check("hitting the end again is still quick", verdict(outcome) == .stuck && waited <= 0.21, String(format: "%.2f s", waited))
+
+        // Stuck at the end of one page, then a new gesture over another one.
+        let areaA = Fake(window), areaB = Fake(window)
+        let pageA = page(area: areaA)
+        let pageB = page(x: 900, area: areaB)
+        p = probe(window: window, pageA + pageB)
+        _ = look(p, 0)
+        shift(pageA, by: -40)
+        _ = look(p, -40)
+        _ = look(p, -120, after: 1.0)                             // A: stuck
+        let other = CGPoint(x: 1300, y: 300)
+        t += 0.5
+        _ = p.restart(at: other, now: t)
+        outcome = look(p, -120, at: other, after: 1.0)
+        check("stuck on one page doesn't silence another", verdict(outcome) == .unknown)
+        shift(pageB, by: -40)
+        outcome = look(p, -40, at: other)
+        check("a new gesture over another page starts afresh", verdict(outcome) == .moving)
+
+        let wall = Fake(window)
+        p = probe(window: window, [wall])
+        outcome = look(p, 0)
+        check("a window-sized container is never used to judge", { if case .lost = outcome { return true } else { return false } }())
+    }
 
     private static func edges() {
         let screens = [NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: 1512, y: 0, width: 1920, height: 1080)]

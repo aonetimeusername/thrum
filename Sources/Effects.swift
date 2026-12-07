@@ -35,23 +35,53 @@ final class ScrollEffect {
     var enabled = true
     var step = 50.0
     var strength = 0.8
-    private(set) var ticks = 0
+    /// Go quiet when the page doesn't move any more (its end, or nothing to scroll) and knock once.
+    /// Needs Accessibility access; without it scrolling ticks as before.
+    var stopAtEnd = true
+    let probe = ScrollMotionProbe()
+    private(set) var ticks = 0, silenced = 0, endKnocks = 0
     private var accumulated = 0.0
+    private var knockedThisGesture = false
+
+    init() {
+        probe.onStuck = { [weak self] in
+            DispatchQueue.main.async { self?.reachedEnd() }
+        }
+    }
 
     func handle(_ event: NSEvent) {
         guard event.hasPreciseScrollingDeltas else { return }
         let momentum = !event.momentumPhase.isEmpty
         let delta = max(abs(Double(event.scrollingDeltaY)), abs(Double(event.scrollingDeltaX)))
-        if !momentum && delta > 0 && (event.phase.contains(.began) || event.phase.contains(.changed)) {
-            InputActivity.shared.fingerScrolled()
-        }
+        let fingers = !momentum && delta > 0 && (event.phase.contains(.began) || event.phase.contains(.changed))
+        if fingers { InputActivity.shared.fingerScrolled() }
         guard enabled else { return }
-        if event.phase.contains(.began) || event.phase.contains(.mayBegin) { accumulated = 0 }
+        let point = event.cgEvent?.location ?? CGEvent(source: nil)?.location ?? .zero
+        if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
+            accumulated = 0
+            knockedThisGesture = false
+            if stopAtEnd && event.phase.contains(.began) { probe.began(at: point) }
+        }
+        if stopAtEnd && fingers {
+            probe.scrolled(dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), at: point)
+        }
         accumulated += delta
         guard accumulated >= step else { return }
         accumulated = accumulated.truncatingRemainder(dividingBy: step)
+        if stopAtEnd && probe.current == .stuck {
+            silenced += 1
+            return
+        }
         ticks += 1
         HapticEngine.shared.play(.tick, strength: momentum ? strength * 0.7 : strength)
+    }
+
+    /// The page stopped following the fingers: one knock per push, like hitting a wall.
+    private func reachedEnd() {
+        guard enabled, stopAtEnd, !knockedThisGesture else { return }
+        knockedThisGesture = true
+        endKnocks += 1
+        HapticEngine.shared.play(.knock, strength: strength * 1.1)
     }
 }
 
@@ -70,7 +100,13 @@ final class GestureEffect {
     var activity = InputActivity.shared
 
     /// Counters (stats line, --selftest).
-    private(set) var zoomTicks = 0, rotateTicks = 0, swipeTicks = 0, vetoed = 0
+    private(set) var zoomTicks = 0, rotateTicks = 0, swipeTicks = 0, wallKnocks = 0, vetoed = 0
+    /// What macOS does with a swipe of n fingers (horizontal or not), and where the current desktop is.
+    /// Replaced in tests.
+    var meaning: (Int, Bool) -> Desktops.Swipe = { fingers, horizontal in
+        Desktops.meaning(fingers: fingers, horizontal: horizontal, settings: Desktops.settings())
+    }
+    var desktopPosition: () -> (index: Int, count: Int)? = { Desktops.position() }
 
     private enum PairState { case undecided, scroll, gesture }
     private var pair: (Int32, Int32)?
@@ -197,6 +233,20 @@ final class GestureEffect {
             guard allMoved, !activity.busy(at: now) else {
                 vetoed += 1
                 return
+            }
+            switch meaning(min(fingers.count, 4), horizontal) {
+            case .nothing:
+                return        // this swipe is switched off in the trackpad settings: nothing happens
+            case .desktops:
+                if let position = desktopPosition(),
+                   !Desktops.canMove(index: position.index, count: position.count, fingersMovedLeft: dx < 0) {
+                    // No desktop on that side: macOS only bounces, so this is a wall, not a switch.
+                    wallKnocks += 1
+                    if play { HapticEngine.shared.play(.knock, strength: swipeStrength * 0.9) }
+                    return
+                }
+            case .pages, .missionControl:
+                break
             }
             swipeTicks += 1
             if play { HapticEngine.shared.play(.thump, strength: swipeStrength) }

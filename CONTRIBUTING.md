@@ -22,7 +22,8 @@ $B --play tap 1.0 5 persistent  # same, other way of holding the motor (recycle 
 $B --analyze song.wav 0.5       # beat detection on a file, motor stays quiet; THRUM_CSV=hits.csv
 $B --watch 20                   # effects live without UI, counters in ~/Library/Logs/Thrum.log
 $B --speaker song.wav 10 30     # experimental: 10 s of a file through the trackpad; THRUM_DRY=1 for stats only
-THRUM_LANG=ru THRUM_DARK=1 $B --render-panel panel.png   # pictures: --render-welcome, --render-hero
+$B --scroll-probe               # page-end detection on the window under the pointer (needs Accessibility for your terminal)
+THRUM_LANG=ru $B --render-settings settings.png   # pictures: --render-welcome, --render-hero, --render-dmg-background
 ```
 
 To test with the app's real permissions rather than your terminal's: `open -g -n build/Thrum.app --args --watch 20`, then read the log.
@@ -35,10 +36,11 @@ To test with the app's real permissions rather than your terminal's: `open -g -n
 | `Sources/Haptics.swift` | waveforms and the haptic engine: queue, rate limit, finger gate |
 | `Sources/Touch.swift` | raw finger frames |
 | `Sources/Effects.swift` | scroll, gestures (with the macOS veto), edges, texture, buttons |
+| `Sources/ScrollEnd.swift`, `Desktops.swift` | where a page ends; what a swipe means and which desktop is current |
 | `Sources/AudioTap.swift`, `BeatDetector.swift`, `MusicEffect.swift` | system audio → beats → pulses |
 | `Sources/TrackpadSpeaker.swift`, `SpeakerMode.swift` | the speaker experiment |
 | `Sources/AppModel.swift` | settings and wiring |
-| `Sources/UI/` | menu bar panel, welcome window, pictures |
+| `Sources/UI/` | menu bar menu, settings and welcome windows, pictures |
 | `docs/HOW-IT-WORKS.md` | what we know about the motor |
 
 A new kind of pulse is one entry in `Waveform` (Haptics.swift): pulse amplitude 14–70 (factory clicks use 16–48), pulse length 4–8 ms, up to five tones of at most 10.6 ms each, 94 Hz or higher. Try it with `--play <name>`.
