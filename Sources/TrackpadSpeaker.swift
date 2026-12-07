@@ -59,7 +59,8 @@ final class TrackpadSpeaker {
 
     /// Sends one frame now (blocks ~4 ms). Returns the IOReturn code.
     @discardableResult
-    func send(_ tones: [SpeakerTone], style: SpeakerStyle, volume: Double = 1) -> Int32 {
+    /// `pulse`: amplitude of the base Gaussian pulse played with the tones (0 = none, 14...48 = a beat).
+    func send(_ tones: [SpeakerTone], style: SpeakerStyle, volume: Double = 1, pulse: Double = 0) -> Int32 {
         guard let actuator else { return -1 }
         let strongest = tones.sorted { $0.amp > $1.amp }.prefix(Self.maxTones)
         let total = strongest.reduce(0) { $0 + $1.amp } * volume
@@ -84,7 +85,7 @@ final class TrackpadSpeaker {
                          "FrequencykHz": 24.0 / Double(units)])
         }
         let dict: NSDictionary = [
-            "BaseWaveform": ["Amplitude": 0, "DurationMS": style.baseMS, "Type": "Gaussian"] as NSDictionary,
+            "BaseWaveform": ["Amplitude": max(0, min(48, pulse)), "DurationMS": style.baseMS, "Type": "Gaussian"] as NSDictionary,
             "BaseMultipliers": flat,
             "Tones": list as NSArray,
             "ToneMultipliers": flat,
@@ -166,9 +167,9 @@ final class PartialAnalyzer {
 
     deinit { vDSP_destroy_fftsetup(setup) }
 
-    /// `samples` must hold `size` values. Returns up to `maxCount` partials, strongest first.
-    func partials(_ samples: UnsafePointer<Float>, maxCount: Int = TrackpadSpeaker.maxTones,
-                  minHz: Double = 120, maxHz: Double = 4000) -> [SpeakerTone] {
+    /// Every spectral peak between `minHz` and `maxHz`: frequency and sine amplitude (0...1 of full scale).
+    /// `samples` must hold `size` values.
+    func peaks(_ samples: UnsafePointer<Float>, minHz: Double, maxHz: Double) -> [(hz: Double, amp: Double)] {
         vDSP_vmul(samples, 1, window, 1, &buffer, 1, vDSP_Length(size))
         let half = size / 2
         real.withUnsafeMutableBufferPointer { rp in
@@ -187,25 +188,30 @@ final class PartialAnalyzer {
         let binHz = sampleRate / Double(size)
         let lo = max(2, Int(minHz / binHz)), hi = min(half - 2, Int(maxHz / binHz))
         guard lo < hi else { return [] }
-        var peaks: [(bin: Double, amp: Double)] = []
-        var strongest = 0.0
+        var found: [(hz: Double, amp: Double)] = []
         for k in lo...hi where mags[k] > mags[k - 1] && mags[k] >= mags[k + 1] && mags[k] > 0 {
             // Parabolic interpolation on dB values.
             let a = 10 * log10(Double(mags[k - 1]) + 1e-20), b = 10 * log10(Double(mags[k]) + 1e-20), c = 10 * log10(Double(mags[k + 1]) + 1e-20)
             let denom = a - 2 * b + c
             let delta = denom == 0 ? 0 : 0.5 * (a - c) / denom
             let peakDB = b - 0.25 * (a - c) * delta
-            // Hann (peak-normalised) + zrip scaling: amplitude = 2 * |X| / N.
-            let amp = 2 * pow(10, peakDB / 20) / Double(size)
-            peaks.append((Double(k) + delta, amp))
-            strongest = max(strongest, amp)
+            // Hann (peak 1) + zrip scaling: amplitude = 2 * |X| / N.
+            found.append(((Double(k) + delta) * binHz, 2 * pow(10, peakDB / 20) / Double(size)))
         }
+        return found
+    }
+
+    /// `samples` must hold `size` values. Returns up to `maxCount` partials, strongest first.
+    func partials(_ samples: UnsafePointer<Float>, maxCount: Int = TrackpadSpeaker.maxTones,
+                  minHz: Double = 120, maxHz: Double = 4000) -> [SpeakerTone] {
+        let peaks = self.peaks(samples, minHz: minHz, maxHz: maxHz)
+        let strongest = peaks.map(\.amp).max() ?? 0
         guard strongest > 0.001 else { previous = []; return [] }   // below -60 dBFS: silence
         // Score: level, times the melody weight and a bonus for notes that were already playing.
         let floor = clarity ? strongest * pow(10, -Self.clearFloorDB / 20) : strongest * 0.0056   // 30 dB (clear) or 45 dB
         var candidates: [(hz: Double, units: Int, amp: Double, score: Double)] = []
         for p in peaks where p.amp > floor {
-            let hz = p.bin * binHz
+            let hz = p.hz
             let units = TrackpadSpeaker.periodUnits(hz)
             var score = p.amp
             if clarity {

@@ -13,7 +13,15 @@ final class SpeakerMode: ObservableObject {
     /// Called on main when the mode stopped by itself (auto-off), so the switch can follow.
     var onStoppedBySelf: (() -> Void)?
 
+    enum Sound: String, CaseIterable, Identifiable {
+        case melody   // the lead line as one tone, like a ringtone, with a pulse on every kick
+        case mix      // the five loudest frequencies of everything
+        var id: String { rawValue }
+        var title: String { self == .melody ? tr("Melody", "Мелодия") : tr("Whole mix", "Весь звук") }
+    }
+
     var volume = 0.5
+    var sound = Sound.melody
     var muteSpeakers = true
     var autoOffMinutes = 5.0
 
@@ -31,6 +39,8 @@ final class SpeakerMode: ObservableObject {
     private var session = 0
     private var lastLevelUpdate = 0.0
     private var heard = false
+    private var beats: BeatDetector?
+    private var pendingKick = 0.0   // strength of a kick heard since the last frame (lock)
     /// Frames sent in this run (stats line).
     private(set) var framesSent = 0
 
@@ -54,7 +64,7 @@ final class SpeakerMode: ObservableObject {
             status = tr("Couldn't open the haptic motor", "Не открылся вибромотор")
             return
         }
-        lock.lock(); written = 0; ring = [Float](repeating: 0, count: ring.count); lock.unlock()
+        lock.lock(); written = 0; ring = [Float](repeating: 0, count: ring.count); pendingKick = 0; beats = nil; lock.unlock()
         heard = false
         do {
             try tap.start(mute: muteSpeakers)
@@ -113,7 +123,13 @@ final class SpeakerMode: ObservableObject {
     // Audio thread: keep the latest samples.
     private func push(_ samples: UnsafePointer<Float>, count: Int, rate: Double) {
         var peak: Float = 0
+        if beats == nil || beats!.sampleRate != rate { beats = BeatDetector(sampleRate: rate) }
+        var kick = 0.0
+        beats?.process(samples, count: count) { hit in
+            if hit.kind == .kick { kick = max(kick, hit.strength) }
+        }
         lock.lock()
+        if kick > 0 { pendingKick = max(pendingKick, kick) }
         let n = ring.count
         for i in 0..<count {
             let x = samples[i]
@@ -139,6 +155,7 @@ final class SpeakerMode: ObservableObject {
         defer { loopDone.signal() }
         let analyzer = PartialAnalyzer(sampleRate: sampleRate)
         analyzer.clarity = true
+        let melody = MelodyTracker(sampleRate: sampleRate)
         var window = [Float](repeating: 0, count: analyzer.size)
         var timebase = mach_timebase_info_data_t()
         mach_timebase_info(&timebase)
@@ -152,15 +169,26 @@ final class SpeakerMode: ObservableObject {
                 let index = end - window.count + i
                 window[i] = index >= 0 ? ring[index % n] : 0
             }
+            let kick = pendingKick
+            pendingKick = 0
             lock.unlock()
-            let tones = window.withUnsafeBufferPointer {
-                analyzer.partials($0.baseAddress!, maxCount: TrackpadSpeaker.maxTones, minHz: Self.minHz, maxHz: 4000)
+            let tones: [SpeakerTone]
+            var pulse = 0.0
+            switch sound {
+            case .melody:
+                let note = window.withUnsafeBufferPointer { melody.track($0.baseAddress!) }
+                tones = note.map { [SpeakerTone(hz: $0.hz, amp: 0.12 + 0.12 * $0.level, square: true)] } ?? []
+                if kick > 0 { pulse = 18 + 22 * kick }
+            case .mix:
+                tones = window.withUnsafeBufferPointer {
+                    analyzer.partials($0.baseAddress!, maxCount: TrackpadSpeaker.maxTones, minHz: Self.minHz, maxHz: 4000)
+                }
             }
-            if !tones.isEmpty || !lastWasSilent {
-                speaker.send(tones, style: Self.style, volume: volume)
+            if !tones.isEmpty || pulse > 0 || !lastWasSilent {
+                speaker.send(tones, style: Self.style, volume: volume, pulse: pulse)
                 framesSent = speaker.framesSent
             }
-            lastWasSilent = tones.isEmpty
+            lastWasSilent = tones.isEmpty && pulse == 0
             deadline += hopTicks
             let now = mach_absolute_time()
             if now > deadline + 4 * hopTicks { deadline = now }   // fell behind (sleep, load): resync

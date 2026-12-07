@@ -17,6 +17,7 @@ enum SelfTest {
         beats()
         strengthMapping()
         partials()
+        melody()
         versions()
         waveforms()
         icons()
@@ -226,6 +227,46 @@ enum SelfTest {
               found.prefix(3).map { String(format: "%.1f Hz %.2f", $0.hz, $0.amp / analyzer.gain) }.joined(separator: ", "))
         let units = TrackpadSpeaker.periodUnits(440)
         check("440 Hz maps to the actuator grid", units == 55, "\(units) units → \(String(format: "%.1f", 24000.0 / Double(units))) Hz")
+    }
+
+    /// "Ode to Joy" with harmonics, over a quiet chord and noise: the tracker should name the notes.
+    private static func melody() {
+        let rate = 48000.0
+        let beat = 0.3
+        var x = [Float]()
+        var truth: [(start: Int, end: Int, midi: Int)] = []
+        var rng = SystemRandomNumberGenerator()
+        let tune: [(midi: Int, beats: Double)] = [(76, 1), (76, 1), (77, 1), (79, 1), (79, 1), (77, 1), (76, 1), (74, 1),
+                                                  (72, 1), (72, 1), (74, 1), (76, 1), (76, 1.5), (74, 0.5), (74, 2)]
+        for note in tune {
+            let n = Int(note.beats * beat * rate)
+            let f = 440 * pow(2, Double(note.midi - 69) / 12)
+            truth.append((x.count, x.count + n, note.midi))
+            for i in 0..<n {
+                let t = Double(i) / rate
+                let envelope = min(1, t / 0.01) * exp(-t / 0.8)
+                var v = 0.0
+                for (h, a) in [(1.0, 0.25), (2.0, 0.12), (3.0, 0.07), (4.0, 0.04)] { v += a * sin(2 * .pi * f * h * t) }
+                x.append(Float(v * envelope))
+            }
+        }
+        for i in 0..<x.count {   // a C major chord a little quieter than the tune, plus noise
+            let t = Double(i) / rate
+            var chord = 0.0
+            for f in [130.81, 164.81, 196.0] { chord += 0.05 * sin(2 * .pi * f * t) + 0.025 * sin(4 * .pi * f * t) }
+            x[i] += Float(chord) + 0.004 * Float.random(in: -1...1, using: &rng)
+        }
+        let tracker = MelodyTracker(sampleRate: rate)
+        let notes = tracker.notes(for: x, hopMS: 8)
+        var counted = 0, right = 0
+        for (i, note) in notes.enumerated() {
+            let sample = Int(Double(i) * 0.008 * rate)
+            guard let span = truth.first(where: { sample >= $0.start + Int(0.06 * rate) && sample < $0.end }) else { continue }
+            counted += 1
+            if note?.midi == span.midi { right += 1 }
+        }
+        let share = Double(right) / Double(max(counted, 1))
+        check("melody tracker follows a tune over a chord", share > 0.85, String(format: "%.0f%% of frames on the right note", share * 100))
     }
 
     private static func versions() {

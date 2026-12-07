@@ -137,7 +137,8 @@ struct PanelView: View {
 
     private var musicRow: some View {
         FeatureRow(symbol: "waveform", color: Brand.music, title: tr("Beat haptics", "Под музыку"),
-                   subtitle: tr("Feel the bass and drums of whatever plays", "Бас и ударные того, что играет на маке"),
+                   subtitle: model.speakerOn && model.musicOn ? tr("Paused while the trackpad speaker plays", "На паузе, пока играет трекпад-динамик")
+                                                             : tr("Feel the bass and drums of whatever plays", "Бас и ударные того, что играет на маке"),
                    isOn: $model.musicOn, showsDivider: false) {
             HStack(spacing: 8) {
                 LevelBar(level: music.level)
@@ -199,6 +200,14 @@ struct PanelView: View {
                                 .foregroundStyle(.secondary)
                                 .frame(width: 54, alignment: .trailing)
                         }
+                        Picker("", selection: $model.speakerSound) {
+                            ForEach(SpeakerMode.Sound.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .help(tr("Melody: the lead line as one clear tone, with a pulse on every kick. Whole mix: everything at once, mostly noise.",
+                                 "Мелодия: ведущая партия одним чистым тоном и толчок на каждую бочку. Весь звук: всё сразу, в основном каша."))
                         Toggle(tr("Mute the Mac's speakers", "Глушить динамики мака"), isOn: $model.speakerMute)
                             .font(.system(size: 12))
                             .toggleStyle(.checkbox)

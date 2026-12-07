@@ -41,6 +41,7 @@ enum CLI {
         case "--watch": return watch(Double(rest.first ?? "") ?? 20)
         case "--speaker": return speakerPlay(rest)
         case "--speaker-tune": return speakerTune()
+        case "--melody": return melody(rest)
         case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
         case "--render-welcome": return Render.welcome(to: rest.first ?? "welcome.png")
         case "--render-hero": return Render.hero(to: rest.first ?? "hero.png")
@@ -222,6 +223,27 @@ enum CLI {
         }
         Log.write("tune test done: frames sent \(speaker.framesSent), failed \(speaker.framesFailed), late \(speaker.lateFrames)")
         return speaker.framesFailed == 0 ? 0 : 1
+    }
+
+    /// The melody the tracker hears in a file: one line per 8 ms frame (time, MIDI note or -, level).
+    private static func melody(_ rest: [String]) -> Int32 {
+        guard let path = rest.first else { print("--melody <audio> [seconds] [offset]"); return 2 }
+        let seconds = rest.count > 1 ? Double(rest[1]) ?? 30 : 30
+        let offset = rest.count > 2 ? Double(rest[2]) ?? 0 : 0
+        guard let audio = loadMono(path, offset: offset, seconds: seconds) else { print("cannot read \(path)"); return 1 }
+        let tracker = MelodyTracker(sampleRate: audio.rate)
+        let start = Date()
+        let notes = tracker.notes(for: audio.samples, hopMS: 8)
+        var lines = ["time,midi,level"]
+        for (i, note) in notes.enumerated() {
+            lines.append(String(format: "%.3f,%@,%.2f", offset + Double(i) * 0.008, note.map { String($0.midi) } ?? "-", note?.level ?? 0))
+        }
+        if let csv = ProcessInfo.processInfo.environment["THRUM_CSV"] {
+            try? lines.joined(separator: "\n").write(toFile: csv, atomically: true, encoding: .utf8)
+        }
+        let voiced = notes.compactMap { $0 }.count
+        print(String(format: "%d frames, %d%% with a note, analysed in %.2f s", notes.count, voiced * 100 / max(notes.count, 1), Date().timeIntervalSince(start)))
+        return 0
     }
 
     private static func speakerPlay(_ rest: [String]) -> Int32 {

@@ -42,7 +42,7 @@ final class AppModel: ObservableObject {
 
     @Published var musicOn: Bool {
         didSet {
-            if musicOn && speakerOn { musicWasOn = false; speakerOn = false }
+            if musicOn && speakerOn { speakerOn = false }   // switching beat haptics on stops the speaker
             save(musicOn, "musicOn")
         }
     }
@@ -54,17 +54,11 @@ final class AppModel: ObservableObject {
     @Published var openMode: HapticEngine.OpenMode { didSet { save(openMode.rawValue, "openMode") } }
 
     /// Experimental trackpad speaker. Never saved as on, so the Mac never starts muted by surprise.
-    /// It listens to the same sound as beat haptics, so it borrows that switch and gives it back.
-    @Published var speakerOn = false {
-        didSet {
-            if speakerOn && musicOn { musicWasOn = true; musicOn = false }
-            if !speakerOn && musicWasOn { musicWasOn = false; musicOn = true }
-            apply()
-        }
-    }
-    private var musicWasOn = false
+    /// While it plays, beat haptics pause (same sound, same motor); the beat haptics setting stays as it is.
+    @Published var speakerOn = false { didSet { apply() } }
     @Published var speakerMute: Bool { didSet { save(speakerMute, "speakerMute"); speaker.muteSpeakers = speakerMute; speaker.restartIfRunning() } }
     @Published var speakerVolume: Double { didSet { save(speakerVolume, "speakerVolume") } }
+    @Published var speakerSound: SpeakerMode.Sound { didSet { save(speakerSound.rawValue, "speakerSound") } }
     /// The person read the warning once.
     @Published var speakerAcknowledged: Bool { didSet { if persist { defaults.set(speakerAcknowledged, forKey: "speakerAcknowledged") } } }
 
@@ -106,6 +100,7 @@ final class AppModel: ObservableObject {
         openMode = HapticEngine.OpenMode(rawValue: stored.string(forKey: "openMode") ?? "") ?? .recycle
         speakerMute = bool("speakerMute", true)
         speakerVolume = min(0.8, double("speakerVolume", 0.5))
+        speakerSound = SpeakerMode.Sound(rawValue: stored.string(forKey: "speakerSound") ?? "") ?? .melody
         speakerAcknowledged = bool("speakerAcknowledged", false)
         hasSeenWelcome = bool("hasSeenWelcome", false)
         checkUpdates = bool("checkUpdates", true)
@@ -157,9 +152,10 @@ final class AppModel: ObservableObject {
         music.mode = musicMode
         music.offsetMS = musicOffset
         speaker.volume = speakerVolume
+        speaker.sound = speakerSound
         speaker.muteSpeakers = speakerMute
         guard started else { return }
-        if enabled && musicOn { music.start() } else { music.stop() }
+        if enabled && musicOn && !speakerOn { music.start() } else { music.stop() }
         if enabled && speakerOn { speaker.start() } else { speaker.stop() }
     }
 
@@ -258,8 +254,8 @@ final class AppModel: ObservableObject {
         let alert = NSAlert()
         alert.messageText = tr("Play music through the trackpad?", "Включить музыку из трекпада?")
         alert.informativeText = tr(
-            "This is an experiment. The haptic motor works without a break while music plays, and nobody knows how that affects it in the long run. Thrum keeps the level below Apple's own strongest tone and switches the mode off after 5 minutes. Use it for short demos, not as your speaker.",
-            "Это эксперимент. Пока играет музыка, вибромотор работает без перерыва, и как это скажется на нём со временем, никто не знает. Thrum держит громкость ниже самого сильного заводского тона Apple и выключает режим через 5 минут. Это для коротких показов, а не вместо динамиков.")
+            "This is an experiment. The haptic motor works without a break while music plays, and nobody knows how that affects it in the long run. Thrum keeps the tones below Apple's own strongest factory tone and the beat pulses within the strength of a normal click, and switches the mode off after 5 minutes. Use it for short demos, not as your speaker.",
+            "Это эксперимент. Пока играет музыка, вибромотор работает без перерыва, и как это скажется на нём со временем, никто не знает. Thrum держит тоны ниже самого сильного заводского тона Apple, а толчки на бит не сильнее обычного клика, и выключает режим через 5 минут. Это для коротких показов, а не вместо динамиков.")
         alert.alertStyle = .warning
         alert.addButton(withTitle: tr("Turn on", "Включить"))
         alert.addButton(withTitle: tr("Cancel", "Отмена"))
