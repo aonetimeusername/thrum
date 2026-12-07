@@ -1,0 +1,172 @@
+import Foundation
+import QuartzCore
+
+/// Experimental "trackpad speaker": whatever the Mac plays is resynthesised as up to 5 tones per
+/// 8 ms frame and played by the haptic motor. Optionally mutes the Mac's own output.
+///
+/// The motor works without a break in this mode, and nobody knows how that affects it over time,
+/// so the mode is quiet by default and turns itself off after `autoOffMinutes`.
+final class SpeakerMode: ObservableObject {
+    @Published private(set) var running = false
+    @Published private(set) var level = -90.0
+    @Published private(set) var status = ""
+    /// Called on main when the mode stopped by itself (auto-off), so the switch can follow.
+    var onStoppedBySelf: (() -> Void)?
+
+    var volume = 0.5
+    var muteSpeakers = true
+    var autoOffMinutes = 5.0
+
+    static let style = SpeakerStyle(hopMS: 8, baseMS: 8, toneMS: nil)
+    /// Lowest partial: one period has to fit into the 8 ms frame (24000 / 192 units = 125 Hz).
+    static let minHz = 125.0
+
+    private let tap = SystemAudioTap()
+    private let lock = NSLock()
+    private var ring = [Float](repeating: 0, count: 16384)
+    private var written = 0
+    private var sampleRate = 48000.0
+    private var stopRequested = false
+    private var loopDone = DispatchSemaphore(value: 0)
+    private var session = 0
+    private var lastLevelUpdate = 0.0
+    private var heard = false
+    /// Frames sent in this run (stats line).
+    private(set) var framesSent = 0
+
+    init() {
+        tap.onSamples = { [weak self] samples, count, rate in self?.push(samples, count: count, rate: rate) }
+        tap.onOutputChange = { [weak self] in
+            guard let self, self.running else { return }
+            self.stop()
+            self.start()
+        }
+    }
+
+    private var playingStatus: String {
+        muteSpeakers ? tr("Playing through the trackpad, speakers muted", "Играет из трекпада, динамики мака молчат")
+                     : tr("Playing through the trackpad and the speakers", "Играет из трекпада и из динамиков")
+    }
+
+    func start() {
+        guard !running else { return }
+        guard let speaker = TrackpadSpeaker() else {
+            status = tr("Couldn't open the haptic motor", "Не открылся вибромотор")
+            return
+        }
+        lock.lock(); written = 0; ring = [Float](repeating: 0, count: ring.count); lock.unlock()
+        heard = false
+        do {
+            try tap.start(mute: muteSpeakers)
+        } catch {
+            status = tr("Couldn't capture the Mac's sound: ", "Не получилось взять звук мака: ") + error.localizedDescription
+            Log.write("speaker mode: tap failed: \(error.localizedDescription)")
+            return
+        }
+        sampleRate = tap.sampleRate
+        stopRequested = false
+        loopDone = DispatchSemaphore(value: 0)
+        running = true
+        session += 1
+        let mySession = session
+        status = playingStatus
+        Log.write("speaker mode: on, \(Int(sampleRate)) Hz, mute \(muteSpeakers), volume \(volume)")
+
+        let thread = Thread { [weak self] in self?.loop(speaker) }
+        thread.qualityOfService = .userInteractive
+        thread.name = "thrum.speaker"
+        thread.start()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + autoOffMinutes * 60) { [weak self] in
+            guard let self, self.running, self.session == mySession else { return }
+            self.stop()
+            self.status = tr("Turned itself off after \(Int(self.autoOffMinutes)) minutes to give the motor a rest.",
+                             "Выключился сам через \(Int(self.autoOffMinutes)) минут, чтобы мотор отдохнул.")
+            Log.write("speaker mode: auto-off")
+            self.onStoppedBySelf?()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.running, self.session == mySession, !self.heard else { return }
+            self.status = tr("Silence. Play some music. If it plays and the bar doesn't move, allow System Audio Recording.",
+                             "Тишина: включи музыку. Если играет, а полоска стоит, разреши запись системного звука.")
+        }
+    }
+
+    func stop() {
+        guard running else { return }
+        stopRequested = true
+        tap.stop()
+        _ = loopDone.wait(timeout: .now() + 0.5)
+        running = false
+        level = -90
+        status = ""
+        Log.write("speaker mode: off")
+    }
+
+    /// Restart with settings that need a new tap (mute on/off).
+    func restartIfRunning() {
+        guard running else { return }
+        stop()
+        start()
+    }
+
+    // Audio thread: keep the latest samples.
+    private func push(_ samples: UnsafePointer<Float>, count: Int, rate: Double) {
+        var peak: Float = 0
+        lock.lock()
+        let n = ring.count
+        for i in 0..<count {
+            let x = samples[i]
+            ring[(written + i) % n] = x
+            peak = max(peak, abs(x))
+        }
+        written += count
+        lock.unlock()
+        let now = CACurrentMediaTime()
+        guard now - lastLevelUpdate > 0.07 else { return }
+        lastLevelUpdate = now
+        let db = 20 * log10(Double(peak) + 1e-9)
+        if db > -50 { heard = true }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.level = db
+            if self.heard, self.status.hasPrefix(tr("Silence", "Тишина")) { self.status = self.playingStatus }
+        }
+    }
+
+    // Speaker thread: every 8 ms, analyse the newest window and send one frame.
+    private func loop(_ speaker: TrackpadSpeaker) {
+        defer { loopDone.signal() }
+        let analyzer = PartialAnalyzer(sampleRate: sampleRate)
+        analyzer.clarity = true
+        var window = [Float](repeating: 0, count: analyzer.size)
+        var timebase = mach_timebase_info_data_t()
+        mach_timebase_info(&timebase)
+        let hopTicks = UInt64(Self.style.hopMS * 1_000_000) * UInt64(timebase.denom) / UInt64(timebase.numer)
+        var deadline = mach_absolute_time()
+        var lastWasSilent = true
+        while !stopRequested {
+            lock.lock()
+            let n = ring.count, end = written
+            for i in 0..<window.count {
+                let index = end - window.count + i
+                window[i] = index >= 0 ? ring[index % n] : 0
+            }
+            lock.unlock()
+            let tones = window.withUnsafeBufferPointer {
+                analyzer.partials($0.baseAddress!, maxCount: TrackpadSpeaker.maxTones, minHz: Self.minHz, maxHz: 4000)
+            }
+            if !tones.isEmpty || !lastWasSilent {
+                speaker.send(tones, style: Self.style, volume: volume)
+                framesSent = speaker.framesSent
+            }
+            lastWasSilent = tones.isEmpty
+            deadline += hopTicks
+            let now = mach_absolute_time()
+            if now > deadline + 4 * hopTicks { deadline = now }   // fell behind (sleep, load): resync
+            mach_wait_until(deadline)
+        }
+        speaker.send([], style: Self.style)
+        Log.write("speaker mode: frames sent \(speaker.framesSent), failed \(speaker.framesFailed)")
+    }
+}

@@ -1,0 +1,6 @@
+build/
+dist/
+tools/.venv/
+.DS_Store
+*.xcuserstate
+Local/
