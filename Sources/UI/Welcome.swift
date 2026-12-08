@@ -1,116 +1,107 @@
 import AppKit
 import SwiftUI
 
-/// First-launch window: what Thrum does, where it lives, and the one permission worth giving now.
+/// First-launch window: what Thrum does and where it lives (menu bar apps are easy to lose).
 struct WelcomeView: View {
     @ObservedObject var model: AppModel
     var close: () -> Void = {}
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Thrum").font(Brand.name(64)).nameGlow(64)
-            Text(tr("Haptics for the Mac trackpad", "Вибрация для трекпада мака"))
-                .font(Brand.subline(19))
-                .foregroundStyle(Brand.secondary)
-                .padding(.top, 2)
-            Text(tr("Your trackpad already clicks back when you click. Thrum makes it answer when you scroll, pinch, swipe, run into the edge of the screen, and, if you like, to the beat of your music.",
-                    "Трекпад и так щёлкает в ответ на клик. Thrum делает так, чтобы он отвечал и на скролл, щипок, свайп, удар о край экрана, а если захочешь, и на ритм музыки."))
-                .font(.system(size: 13.5))
-                .foregroundStyle(Brand.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 20)
-
-            VStack(alignment: .leading, spacing: 0) {
-                line(tr("Scroll", "Скролл"), tr("Fine ticks under your fingers, and one knock where the page ends.",
-                                                "Мелкие щелчки под пальцами и один стук там, где кончается страница."))
-                line(tr("Pinch, rotate, swipe", "Щипок, поворот, свайп"), tr("Detents as you zoom; a thump when a swipe switches desktops.",
-                                                                            "Щелчки на зуме; толчок, когда свайп листает столы."))
-                line(tr("Screen edges", "Края экрана"), tr("The pointer knocks when it runs into the edge.",
-                                                          "Курсор стукается о край экрана."))
-                line(tr("Music", "Музыка"), tr("The kick and the snare of whatever plays, if you switch it on.",
-                                               "Бочка и малый барабан того, что играет, если включишь."), last: true)
-            }
-            .padding(.top, 22)
-
-            HStack(alignment: .center, spacing: 12) {
-                SignalDot(ok: model.accessibilityGranted)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(tr("Accessibility access", "Универсальный доступ")).font(.system(size: 13, weight: .medium))
-                    Text(model.accessibilityGranted
-                         ? tr("Allowed. Thrum can tell where a page ends and feel buttons.", "Разрешён. Thrum видит конец страницы и чувствует кнопки.")
-                         : tr("Lets Thrum tell where a page ends and feel buttons. macOS asks you once.",
-                              "Нужен, чтобы Thrum видел конец страницы и чувствовал кнопки. macOS спросит один раз."))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Brand.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                if !model.accessibilityGranted {
-                    Button(tr("Allow…", "Разрешить…")) { model.askForAccessibility() }.buttonStyle(BrandButton())
-                }
-            }
-            .padding(.top, 22)
-
-            Text(tr("Thrum lives in the menu bar, under the hand icon at the top of the screen.",
-                    "Thrum живёт в строке меню, под значком ладони вверху экрана."))
-                .font(.system(size: 12))
-                .foregroundStyle(Brand.secondary)
-                .padding(.top, 22)
-
-            HStack(spacing: 12) {
-                Toggle(isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) })) {
-                    Text(tr("Open at login", "Запускать при входе")).font(.system(size: 12.5))
-                }
-                .toggleStyle(BrandSwitch())
-                .fixedSize()
-                Spacer()
-                Button(tr("Feel it", "Пощупать")) { model.demo() }.buttonStyle(BrandButton())
-                Button(tr("Get started", "Поехали")) { model.askForAccessibilityOnce(); close() }
-                    .buttonStyle(BrandButton(primary: true))
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(.top, 22)
-            if !model.testStatus.isEmpty {
-                Text(model.testStatus).font(.system(size: 11)).foregroundStyle(Brand.caption).padding(.top, 8)
+        VStack(spacing: 20) {
+            VStack(spacing: 10) {
+                Image(nsImage: AppIcon.image)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 104, height: 104)
+                Text(tr("Welcome to Thrum", "Это Thrum"))
+                    .font(.system(size: 28, weight: .bold))
+                Text(tr("Your trackpad already clicks back when you click. Now it answers when you scroll, pinch, swipe, run into a screen edge or play music.",
+                        "Трекпад и так щёлкает в ответ на клик. Теперь он отвечает и на скролл, щипок, свайп, удар курсора о край экрана и на музыку."))
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                if UncorkPromo.relevant {
-                    Button {
-                        model.openUncork("welcome")
-                    } label: {
-                        Text(tr("From the makers of Uncork, which runs Windows games from Steam on your Mac →",
-                                "От авторов Uncork, который запускает Windows-игры из Steam на маке →"))
-                    }
-                    .buttonStyle(.plain)
-                }
-                Text(tr("Needs a Force Touch trackpad. Thrum talks to the haptic motor through private macOS interfaces, so a future macOS update may break it.",
-                        "Нужен трекпад с Force Touch. Thrum говорит с вибромотором через закрытые интерфейсы macOS, поэтому будущее обновление macOS может его сломать."))
+            VStack(alignment: .leading, spacing: 12) {
+                line("scroll.fill", Brand.scroll, tr("Scroll you can feel", "Скролл, который чувствуешь"),
+                     tr("Fine ticks under your fingers, like a wheel with notches.", "Мелкие щелчки под пальцами, как у колёсика с насечками."))
+                line("arrow.up.left.and.arrow.down.right", Brand.pinch, tr("Pinch, rotate, swipe", "Щипок, поворот, свайп"),
+                     tr("Detents while you zoom, a thump when a desktop swipe goes through.", "Щелчки на зуме, толчок, когда свайп между столами сработал."))
+                line("rectangle.dashed", Brand.edges, tr("Screen edges", "Края экрана"),
+                     tr("The pointer knocks when it runs into an edge.", "Курсор стукается о край экрана."))
+                line("waveform", Brand.music, tr("Music you can feel", "Музыка под пальцами"),
+                     tr("Bass and drums of whatever your Mac plays, if you turn it on.", "Бас и ударные того, что играет на маке, если включишь."))
+            }
+            .padding(.horizontal, 6)
+
+            HStack(spacing: 10) {
+                Image(systemName: "menubar.arrow.up.rectangle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Brand.accent)
+                Text(tr("Thrum lives in the menu bar: click the hand icon at the top of the screen to tune every effect.",
+                        "Thrum живёт в строке меню: нажми на значок ладони вверху экрана, там настройки всех эффектов."))
+                    .font(.system(size: 12))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.system(size: 11))
-            .foregroundStyle(Brand.caption)
-            .padding(.top, 24)
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.accent.opacity(0.12)))
+
+            VStack(spacing: 10) {
+                HStack {
+                    Toggle(tr("Open at login", "Запускать при входе"), isOn: Binding(get: { model.launchAtLogin }, set: { model.setLaunchAtLogin($0) }))
+                        .font(.system(size: 12))
+                        .toggleStyle(ThrumSwitch(scale: 0.9))
+                    Spacer()
+                    Button {
+                        model.demo()
+                    } label: {
+                        Label(tr("Feel it", "Пощупать"), systemImage: "hand.tap.fill")
+                    }
+                    Button(tr("Get started", "Поехали")) { model.askForAccessibilityOnce(); close() }
+                        .keyboardShortcut(.defaultAction)
+                        .buttonStyle(.borderedProminent)
+                }
+                .controlSize(.large)
+                if !model.testStatus.isEmpty {
+                    Text(model.testStatus).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+
+            if UncorkPromo.relevant {
+                Button {
+                    model.openUncork("welcome")
+                } label: {
+                    Text(tr("From the makers of Uncork, which runs Windows games from Steam on your Mac →",
+                            "От авторов Uncork, который запускает Windows-игры из Steam на маке →"))
+                        .font(.system(size: 11))
+                }
+                .buttonStyle(.link)
+            }
+            Text(tr("Needs a Force Touch trackpad. Thrum talks to the haptic motor through private macOS interfaces, so a future macOS update may break it.",
+                    "Нужен трекпад с Force Touch. Thrum говорит с вибромотором через закрытые интерфейсы macOS, поэтому будущее обновление macOS может его сломать."))
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 40)
-        .padding(.top, 40)
-        .padding(.bottom, 30)
-        .frame(width: 520)
-        .background(Brand.background)
-        .foregroundStyle(Brand.text)
-        .environment(\.colorScheme, .dark)
-        .tint(Brand.silver)
+        .padding(.horizontal, 30)
+        .padding(.top, 26)
+        .padding(.bottom, 22)
+        .frame(width: 480)
+        .tint(Brand.accent)
     }
 
-    private func line(_ title: String, _ text: String, last: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(title).font(.system(size: 13, weight: .medium)).frame(width: 140, alignment: .leading)
-            Text(text).font(.system(size: 12.5)).foregroundStyle(Brand.caption).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+    private func line(_ symbol: String, _ color: Color, _ title: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            IconTile(symbol: symbol, color: color, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(.vertical, 11)
-        .overlay(alignment: .top) { Hairline() }
-        .overlay(alignment: .bottom) { if last { Hairline() } }
     }
 }
 
@@ -129,8 +120,6 @@ enum WelcomeWindow {
         w.styleMask = [.titled, .closable, .fullSizeContentView]
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
-        w.backgroundColor = .black
-        w.appearance = NSAppearance(named: .darkAqua)
         w.isMovableByWindowBackground = true
         w.isReleasedWhenClosed = false
         w.title = "Thrum"

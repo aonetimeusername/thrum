@@ -21,15 +21,15 @@ There is a motor under your MacBook's trackpad. It fakes the click you feel when
 Every effect has its own switch and strength. When no finger is on the trackpad Thrum stays still, because then you would only hear the motor tick instead of feeling it.
 
 <p align="center">
-  <img src="docs/media/settings-en.png" width="380" alt="Thrum settings">
+  <img src="docs/media/panel-en-dark.png" width="368" alt="The Thrum panel in the menu bar">
   &nbsp;
-  <img src="docs/media/welcome-en.png" width="420" alt="The welcome window">
+  <img src="docs/media/welcome-en-light.png" width="420" alt="The welcome window">
 </p>
 
 ## Install
 
 1. [Download Thrum.dmg](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg), open it and drag Thrum into Applications.
-2. Open Thrum. The welcome window shows once; after that Thrum lives in the menu bar under a hand icon. The switches are right in its menu, the finer settings under **Settings…**.
+2. Open Thrum. The welcome window shows once; after that Thrum lives in the menu bar under a hand icon.
 3. Rest a finger on the trackpad and press **Feel it**.
 
 The app is signed with a Developer ID and notarized by Apple. Thrum asks for two permissions, each once, and works without them, only with less:
@@ -39,7 +39,7 @@ The app is signed with a Developer ID and notarized by Apple. Thrum asks for two
 
 ## The experiment: a trackpad that plays music
 
-Under **Experiment** in the settings there is a switch that turns the trackpad into a small speaker. In *Melody* mode Thrum follows the lead line of the song (a voice or a lead instrument) and plays it as one clear tone, like an old phone ringtone, with a soft pulse on every kick drum. *Whole mix* sends the five loudest frequencies of everything instead. Be warned that it's a toy. You can hear that music is playing and feel its rhythm, but in a full mix you will rarely recognise the song.
+Under **Experiments** there is a switch that turns the trackpad into a small speaker. In *Melody* mode Thrum follows the lead line of the song (a voice or a lead instrument) and plays it as one clear tone, like an old phone ringtone, with a soft pulse on every kick drum. *Whole mix* sends the five loudest frequencies of everything instead. Be warned that it's a toy. You can hear that music is playing and feel its rhythm, but in a full mix you will rarely recognise the song.
 
 Before you try it, know that in this mode the motor works without a single break, and nobody, including us, knows what that does to it over months. So the mode is quiet by default, keeps its tones below the strongest tone in Apple's own waveform table and its beat pulses within the strength of a normal click, asks you to confirm the first time and switches itself off after five minutes. Use it to show friends, not as your speaker.
 
@@ -57,7 +57,7 @@ Thrum talks to the motor through Apple's private MultitouchSupport framework. Th
 
 ## Privacy
 
-Thrum sends nothing anywhere except one request a day to GitHub to see whether a newer release exists. You can switch that off in the settings. No analytics, no account.
+Thrum sends nothing anywhere except one request a day to GitHub to see whether a newer release exists. You can switch that off in the gear menu. No analytics, no account.
 
 ## How it works
 

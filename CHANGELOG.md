@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 (8 December 2026)
+
+- Back to the 1.0 look: the panel under the menu bar icon and the welcome window in light and dark, as before. The black windows from 1.0.1 are gone.
+- The page-end and desktop fixes from 1.0.1 stay. "Quiet at the end of the page" is a checkbox under Scroll in the panel.
+
 ## 1.0.1 (8 December 2026)
 
 - Scrolling knows where the page ends. The ticks stop there and you feel one knock instead of ticking on into nothing. This needs Accessibility access, which Thrum now asks for once; without it scrolling ticks as before.

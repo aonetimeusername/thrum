@@ -1,32 +1,47 @@
 import AppKit
 import SwiftUI
 
-/// The studio's look: black, white light, Didot names with a glow, the system font for everything else.
-/// Colour only as a signal: green works, red doesn't.
 enum Brand {
-    static let background = Color.black
-    static let text = Color.white
-    static let secondary = Color(white: 0.81)    // descriptions (#CFCFCF)
-    static let caption = Color(white: 0.55)      // captions, labels
-    static let silver = Color(white: 0.78)       // controls, chrome
-    static let hairline = Color.white.opacity(0.12)
-    static let ok = Color(red: 0.19, green: 0.82, blue: 0.35)
-    static let bad = Color(red: 1.0, green: 0.27, blue: 0.23)
+    /// Thrum's ember: warm and loud, like a pulse.
+    static let accent = Color(red: 1.0, green: 0.42, blue: 0.24)
+    static let accentNS = NSColor(srgbRed: 1.0, green: 0.42, blue: 0.24, alpha: 1)
 
-    static func didot(_ size: CGFloat) -> Font { .custom("Didot", size: size) }
-    /// The product name: bold Didot.
-    static func name(_ size: CGFloat) -> Font { .custom("Didot-Bold", size: size) }
-    /// The line under the name: Didot italic.
-    static func subline(_ size: CGFloat) -> Font { .custom("Didot-Italic", size: size) }
+    // Icon tiles, one colour per effect (System Settings style).
+    static let scroll = Color(red: 0.23, green: 0.53, blue: 1.0)
+    static let pinch = Color(red: 0.55, green: 0.36, blue: 0.96)
+    static let swipe = Color(red: 0.08, green: 0.72, blue: 0.65)
+    static let edges = Color(red: 0.96, green: 0.62, blue: 0.04)
+    static let buttons = Color(red: 0.93, green: 0.28, blue: 0.60)
+    static let texture = Color(red: 0.39, green: 0.45, blue: 0.55)
+    static let music = accent
+    static let speaker = Color(red: 0.94, green: 0.27, blue: 0.27)
 }
 
-extension View {
-    /// Cold white glow around a name; `size` is the font size, the glow scales with it.
-    func nameGlow(_ size: CGFloat) -> some View {
-        let k = size / 100
-        return self
-            .shadow(color: .white.opacity(0.55), radius: 17 * k)
-            .shadow(color: Color(red: 0.9, green: 0.93, blue: 1).opacity(0.45), radius: 45 * k)
+/// Switch drawn by Thrum itself: ember when on, the same in screenshots and in the app.
+struct ThrumSwitch: ToggleStyle {
+    var scale: CGFloat = 1
+
+    func makeBody(configuration: Configuration) -> some View {
+        let width = 36 * scale, height = 21 * scale
+        return HStack(spacing: 8) {
+            configuration.label
+            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(configuration.isOn ? AnyShapeStyle(Brand.accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.16)))
+                Circle()
+                    .fill(.white)
+                    .shadow(color: .black.opacity(0.28), radius: 1.2, y: 0.6)
+                    .padding(2.2 * scale)
+            }
+            .frame(width: width, height: height)
+            .contentShape(Capsule())
+            .onTapGesture { configuration.isOn.toggle() }
+            .animation(.spring(response: 0.25, dampingFraction: 0.82), value: configuration.isOn)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(configuration.isOn ? Text(tr("on", "вкл")) : Text(tr("off", "выкл")))
+        .accessibilityAction { configuration.isOn.toggle() }
     }
 }
 
@@ -40,71 +55,90 @@ enum AppIcon {
     }()
 }
 
-/// Spaced capitals: section labels.
-struct Tag: View {
+/// A rounded square with a white SF Symbol, like the icons in System Settings.
+struct IconTile: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 26
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.46, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.27, style: .continuous).fill(color.gradient))
+    }
+}
+
+/// A group of rows on a soft card.
+struct Card<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content() }
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.primary.opacity(0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.07), lineWidth: 1)
+            )
+    }
+}
+
+struct SectionTitle: View {
     let text: String
+
     var body: some View {
         Text(text.uppercased())
             .font(.system(size: 10.5, weight: .semibold))
-            .tracking(2.4)
-            .foregroundStyle(Brand.caption)
+            .tracking(0.6)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 4)
     }
 }
 
-struct Hairline: View {
-    var body: some View { Rectangle().fill(Brand.hairline).frame(height: 1) }
-}
+/// Icon, title, one-line description and a switch; the knobs appear while the effect is on.
+struct FeatureRow<Content: View>: View {
+    let symbol: String
+    let color: Color
+    let title: String
+    let subtitle: String
+    @Binding var isOn: Bool
+    var showsDivider = true
+    @ViewBuilder var content: () -> Content
 
-/// Monochrome switch: white with a black knob when on, dark grey when off.
-struct BrandSwitch: ToggleStyle {
-    var scale: CGFloat = 1
-
-    func makeBody(configuration: Configuration) -> some View {
-        let width = 34 * scale, height = 20 * scale
-        return HStack(spacing: 10) {
-            configuration.label
-            ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                Capsule().fill(configuration.isOn ? Color.white : Color(white: 0.2))
-                Circle()
-                    .fill(configuration.isOn ? Color.black : Color(white: 0.55))
-                    .padding(3 * scale)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 10) {
+                IconTile(symbol: symbol, color: isOn ? color : color.opacity(0.55))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13, weight: .medium))
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Toggle(isOn: $isOn) { EmptyView() }
+                    .toggleStyle(ThrumSwitch(scale: 0.9))
+                    .accessibilityLabel(title)
             }
-            .frame(width: width, height: height)
-            .contentShape(Capsule())
-            .onTapGesture { configuration.isOn.toggle() }
-            .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+            if isOn {
+                VStack(alignment: .leading, spacing: 4) { content() }
+                    .padding(.leading, 36)
+                    .padding(.top, 7)
+            }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityValue(configuration.isOn ? Text(tr("on", "вкл")) : Text(tr("off", "выкл")))
-        .accessibilityAction { configuration.isOn.toggle() }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 1).padding(.leading, 46)
+            }
+        }
     }
-}
-
-/// Black pill with a thin silver rim and spaced capitals; the main action also glows.
-struct BrandButton: ButtonStyle {
-    var primary = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 10.5, weight: .semibold))
-            .textCase(.uppercase)
-            .tracking(1.8)
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Capsule(style: .circular).fill(Color.black).shadow(color: .white.opacity(primary ? 0.4 : 0), radius: 11))
-            // Circular capsule: the continuous one draws stray bars at the ends when stroked.
-            .overlay(Capsule(style: .circular).stroke(Brand.secondary.opacity(primary ? 1 : 0.55), lineWidth: 1).padding(0.5))
-            .opacity(configuration.isPressed ? 0.65 : 1)
-            .contentShape(Capsule())
-    }
-}
-
-/// A small dot that says whether something works.
-struct SignalDot: View {
-    let ok: Bool
-    var body: some View { Circle().fill(ok ? Brand.ok : Brand.bad).frame(width: 7, height: 7) }
 }
 
 struct ValueSlider: View {
@@ -113,21 +147,21 @@ struct ValueSlider: View {
     let range: ClosedRange<Double>
     let format: String
     var scale: Double = 1
+    var labelWidth: CGFloat = 62
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(title)
-                .font(.system(size: 11.5))
-                .foregroundStyle(Brand.caption)
-                .frame(width: 84, alignment: .leading)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .frame(width: labelWidth, alignment: .leading)
             Slider(value: $value, in: range)
-                .controlSize(.small)
-                .tint(Brand.silver)
+                .controlSize(.mini)
                 .accessibilityLabel(title)
             Text(String(format: format, value * scale))
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(Brand.caption)
-                .frame(width: 52, alignment: .trailing)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 50, alignment: .trailing)
         }
     }
 }
@@ -139,17 +173,19 @@ struct LevelBar: View {
         GeometryReader { geo in
             let fraction = min(1, max(0, (level + 60) / 60))
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.12))
-                Capsule().fill(Color.white).frame(width: max(3, geo.size.width * fraction))
+                Capsule().fill(Color.primary.opacity(0.1))
+                Capsule()
+                    .fill(LinearGradient(colors: [Brand.accent.opacity(0.7), Brand.accent], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(4, geo.size.width * fraction))
                     .animation(.linear(duration: 0.07), value: fraction)
             }
         }
-        .frame(height: 3)
+        .frame(height: 5)
     }
 }
 
 extension View {
-    /// Offscreen renders draw sliders as if the window were key.
+    /// Offscreen renders draw switches and sliders as if the window were key.
     @ViewBuilder func renderAsActive(_ active: Bool) -> some View {
         if active { self.environment(\.controlActiveState, .key) } else { self }
     }

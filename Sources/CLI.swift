@@ -26,10 +26,10 @@ enum CLI {
                                       THRUM_SCROLL_STYLE=trackpad: a finger-like glide down, then up
                                       past the top (THRUM_SCROLL_EVENTS × 4 px, default 60)
       --scroll-probe survey           what it would anchor to over every window on screen
-      --render-settings <out.png>     the settings window as a PNG (THRUM_LANG=en|ru)
+      --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1)
       --render-welcome <out.png>      the welcome window as a PNG
       --render-hero <out.png>         the README / site banner
-      --render-dmg-background <out.png>
+      --render-dmg-background <out.png> [scale]
                                       background picture for the disk image
     """
 
@@ -50,10 +50,10 @@ enum CLI {
         case "--speaker-tune": return speakerTune()
         case "--melody": return melody(rest)
         case "--scroll-probe": return scrollProbe(rest)
-        case "--render-settings", "--render-panel": return Render.settings(to: rest.first ?? "settings.png")
+        case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
         case "--render-welcome": return Render.welcome(to: rest.first ?? "welcome.png")
         case "--render-hero": return Render.hero(to: rest.first ?? "hero.png")
-        case "--render-dmg-background": return Render.dmgBackground(to: rest.first ?? "dmg.png")
+        case "--render-dmg-background": return Render.dmgBackground(to: rest.first ?? "dmg.png", scale: Double(rest.dropFirst().first ?? "") ?? 1)
         default:
             print("unknown flag \(args[1])\n\n\(usage)")
             return 2
