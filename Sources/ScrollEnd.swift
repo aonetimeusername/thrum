@@ -412,7 +412,7 @@ final class ScrollMotionProbe {
     /// The app under the pointer and the anchors (probe queue).
     private func describe() -> String {
         var app = "?"
-        if let first = anchors.first?.element, CFGetTypeID(first) == AXUIElementGetTypeID() {
+        if let first = anchors.first?.element ?? pane, CFGetTypeID(first) == AXUIElementGetTypeID() {
             var pid: pid_t = 0
             if AXUIElementGetPid(first as! AXUIElement, &pid) == .success {
                 app = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)"
