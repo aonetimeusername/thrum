@@ -30,6 +30,7 @@ The sand keeps the motor busy for as long as the pointer moves, and nobody knows
 The trackpad can also be a controller. Split it into sections and give each one a job: gas and brake that go deeper the harder you press, steering by sliding a finger, a camera, keys, clicks. Ready-made sets cover racing, shooters, action games and platformers, and you can change any section in a window that shows your fingers and how hard they press, live.
 
 - The zones only work while a game you picked is in front. In the game, press **⌃⌥G** and Thrum remembers it; press it again to forget it. Switch away from the game and the zones let go of every key at once.
+- Games under Wine all share one identity, so Thrum goes by the game's own name: its bundle in Uncork, the loader copied under the game's name, or the Windows .exe it runs. Steam stays a separate program. If a program gives none of these, ⌃⌥G knocks and remembers nothing.
 - Steering clicks as it passes straight ahead and knocks at full lock, so you don't need to look at the trackpad. Pressing the gas hums.
 - macOS has no virtual gamepad an app like this can use, so the zones press keys and move the mouse. Keys are either down or up, so half the gas means W held half the time in quick bursts. Some games smooth that out, some don't. For smooth steering, switch the zone to the mouse and turn on mouse steering in the game.
 - Needs Accessibility access, to press keys and to hold the pointer still while your fingers are on the zones.

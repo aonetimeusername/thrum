@@ -1121,6 +1121,32 @@ enum SelfTest {
         path = Array(repeating: (x: Float(0.99), y: Float(0.2), force: Float(330)), count: 30)
         r = drive(ZoneSet.presets[0].make(), path)
         check("zones: a palm on the edge does nothing", r.rec.log.isEmpty)
+
+        // Which program ⌃⌥G remembers. Wine says org.winehq.wine for everything, so that alone must never be the key.
+        let wine = "org.winehq.wine", runtime = "/Applications/Uncork.app/Contents/Runtime/wine/bin/"
+        let own = ZoneApp.identify(bundleID: "win.uncork.game.730", executable: runtime + "wine64-preloader",
+                                   name: "Counter-Strike 2", arguments: [])
+        check("zones: a game with its own bundle is remembered by it", own?.id == "win.uncork.game.730" && own?.name == "Counter-Strike 2",
+              "\(String(describing: own))")
+        let copy = ZoneApp.identify(bundleID: wine, executable: "/old/runtime/Assetto Corsa", name: "Assetto Corsa", arguments: [])
+        let copyAfterUpdate = ZoneApp.identify(bundleID: wine, executable: "/new/runtime/Assetto Corsa", name: "Assetto Corsa", arguments: [])
+        check("zones: a Wine loader copied under the game's name is the key, not the folder",
+              copy?.id == "wine:Assetto Corsa" && copy?.id == copyAfterUpdate?.id, "\(String(describing: copy))")
+        let game = ZoneApp.identify(bundleID: wine, executable: runtime + "wine64-preloader", name: "wine64-preloader",
+                                    arguments: [runtime + "wine64-preloader", "C:\\Games\\Dirt Rally\\drt.exe", "-windowed"])
+        let steam = ZoneApp.identify(bundleID: wine, executable: runtime + "wine64-preloader", name: "wine64-preloader",
+                                     arguments: [runtime + "wine64-preloader", "C:\\Program Files (x86)\\Steam\\steam.exe"])
+        check("zones: plain Wine tells a game from Steam by the .exe",
+              game?.id == "wine:drt.exe" && game?.name == "drt.exe" && steam?.id == "wine:steam.exe", "\(String(describing: game)) \(String(describing: steam))")
+        let unknown = ZoneApp.identify(bundleID: wine, executable: runtime + "wine", name: "wine", arguments: [runtime + "wine"])
+        check("zones: plain Wine with nothing to go by is not remembered", unknown == nil, "\(String(describing: unknown))")
+        let mac = ZoneApp.identify(bundleID: "com.apple.Notes", executable: "/System/Applications/Notes.app/Contents/MacOS/Notes",
+                                   name: "Notes", arguments: [])
+        check("zones: a Mac app is remembered by its bundle", mac?.id == "com.apple.Notes" && mac?.name == "Notes")
+        let myself = ZoneApp.processArguments(getpid())
+        check("zones: a process's own command line can be read", myself.first.map { $0.hasSuffix("Thrum") } ?? false, "\(myself.prefix(2))")
+        check("zones: a remembered 1.1.0 'all of Wine' entry is dropped", ZoneApp.isWine("org.winehq.wine") && !ZoneApp.isWine("wine:drt.exe")
+              && !ZoneApp.isWine("win.uncork.game.730"))
     }
 
 

@@ -185,9 +185,65 @@ struct ZoneApp: Codable, Hashable, Identifiable {
     var id: String
     var name: String
 
-    static func of(_ app: NSRunningApplication) -> ZoneApp {
-        let id = app.bundleIdentifier ?? app.executableURL?.path ?? app.localizedName ?? "pid \(app.processIdentifier)"
-        return ZoneApp(id: id, name: app.localizedName ?? app.executableURL?.lastPathComponent ?? id)
+    /// The app as Thrum remembers it, or nil when it can't be told apart from other programs.
+    static func of(_ app: NSRunningApplication) -> ZoneApp? {
+        let wine = isWine(app.bundleIdentifier)
+        return identify(bundleID: app.bundleIdentifier, executable: app.executableURL?.path, name: app.localizedName,
+                        arguments: wine ? processArguments(app.processIdentifier) : [])
+    }
+
+    /// Wine reports one bundle identifier for every program it runs (Steam, its helpers, games started without
+    /// their own bundle), so for Wine the program is told apart by the loader's file name when it was copied under
+    /// the program's name, else by the Windows .exe on its command line. Only the file name counts: the folder of
+    /// the runtime changes with updates.
+    static func identify(bundleID: String?, executable: String?, name: String?, arguments: [String]) -> ZoneApp? {
+        let file = executable.map { ($0 as NSString).lastPathComponent } ?? ""
+        guard isWine(bundleID) else {
+            guard let id = bundleID ?? executable ?? name else { return nil }
+            return ZoneApp(id: id, name: name ?? (file.isEmpty ? id : file))
+        }
+        let usefulName = name.flatMap { genericWineNames.contains($0.lowercased()) ? nil : $0 }
+        if !file.isEmpty, !genericWineNames.contains(file.lowercased()) {
+            return ZoneApp(id: "wine:" + file, name: usefulName ?? file)
+        }
+        if let exe = arguments.lazy.compactMap(windowsExe).first {
+            return ZoneApp(id: "wine:" + exe.lowercased(), name: usefulName ?? exe)
+        }
+        return nil
+    }
+
+    static let genericWineNames: Set<String> = ["wine", "wine64", "wine-preloader", "wine64-preloader", "wineloader"]
+
+    static func isWine(_ bundleID: String?) -> Bool {
+        guard let id = bundleID?.lowercased() else { return false }
+        return id == "org.winehq.wine" || id.hasPrefix("org.winehq.wine.")
+    }
+
+    /// "C:\Games\Foo\Foo.exe" or "/…/drive_c/Foo/foo.EXE" → the file name; nil for anything that isn't an .exe.
+    static func windowsExe(_ arg: String) -> String? {
+        let last = arg.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? ""
+        return last.lowercased().hasSuffix(".exe") && last.count > 4 ? last : nil
+    }
+
+    /// The command line of a process of the same user (KERN_PROCARGS2), [] when it can't be read.
+    static func processArguments(_ pid: pid_t) -> [String] {
+        var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [] }
+        var buf = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buf, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { return [] }
+        let argc = Int(buf.withUnsafeBytes { $0.load(as: Int32.self) })
+        var i = MemoryLayout<Int32>.size
+        while i < size && buf[i] != 0 { i += 1 }        // the executable path
+        while i < size && buf[i] == 0 { i += 1 }        // its padding
+        var args: [String] = []
+        while args.count < argc && i < size {
+            let start = i
+            while i < size && buf[i] != 0 { i += 1 }
+            args.append(String(decoding: buf[start..<i], as: UTF8.self))
+            i += 1
+        }
+        return args
     }
 }
 

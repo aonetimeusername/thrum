@@ -161,7 +161,9 @@ final class AppModel: ObservableObject {
         speakerAcknowledged = bool("speakerAcknowledged", false)
         zonesOn = bool("zonesOn", false)
         zoneSet = stored.data(forKey: "zoneSet").flatMap { try? JSONDecoder().decode(ZoneSet.self, from: $0) } ?? .standard
-        zoneApps = stored.data(forKey: "zoneApps").flatMap { try? JSONDecoder().decode([ZoneApp].self, from: $0) } ?? []
+        // 1.1.0 could remember Wine as a whole ("org.winehq.wine"), which caught Steam and every Wine window: drop it.
+        zoneApps = (stored.data(forKey: "zoneApps").flatMap { try? JSONDecoder().decode([ZoneApp].self, from: $0) } ?? [])
+            .filter { !ZoneApp.isWine($0.id) }
         hasSeenWelcome = bool("hasSeenWelcome", false)
         checkUpdates = bool("checkUpdates", true)
         launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -169,7 +171,7 @@ final class AppModel: ObservableObject {
 
     /// Zones on exactly while a remembered game is in front.
     func refreshZones() {
-        let front = NSWorkspace.shared.frontmostApplication.map(ZoneApp.of)
+        let front = NSWorkspace.shared.frontmostApplication.flatMap(ZoneApp.of)
         let want = enabled && zonesOn && (front.map { f in zoneApps.contains { $0.id == f.id } } ?? false)
         setZonesActive(want)
     }
@@ -188,7 +190,12 @@ final class AppModel: ObservableObject {
     func toggleZonesHere() {
         guard enabled, zonesOn, let app = NSWorkspace.shared.frontmostApplication,
               app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-        let ref = ZoneApp.of(app)
+        guard let ref = ZoneApp.of(app) else {
+            // Plain Wine with no program name to go by: remembering it would catch Steam and every other Wine window.
+            Log.write("zones: can't tell \(app.localizedName ?? "this program") apart from other Wine programs, not remembered")
+            HapticEngine.shared.playNow(.knock, strength: 1)
+            return
+        }
         if zoneApps.contains(where: { $0.id == ref.id }) {
             zoneApps.removeAll { $0.id == ref.id }
             Log.write("zones: forgot \(ref.name)")
