@@ -2,6 +2,8 @@
 
 # Thrum
 
+**Feel your Mac.**
+
 There is a motor under your MacBook's trackpad. It fakes the click you feel when you press, and that's about all it does all day. Thrum gives it more work: a tick as you scroll, a detent as you pinch, a thump when a desktop swipe lands, a knock when the pointer hits the edge of the screen and, if you ask for it, the beat of whatever your Mac is playing.
 
 **[Download Thrum](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg)** · macOS 14.2 or later · a Force Touch trackpad · free, MIT · [Читать по-русски](README.ru.md)
