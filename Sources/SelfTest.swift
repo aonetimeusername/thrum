@@ -1130,8 +1130,23 @@ enum SelfTest {
               "\(String(describing: own))")
         let copy = ZoneApp.identify(bundleID: wine, executable: "/old/runtime/Assetto Corsa", name: "Assetto Corsa", arguments: [])
         let copyAfterUpdate = ZoneApp.identify(bundleID: wine, executable: "/new/runtime/Assetto Corsa", name: "Assetto Corsa", arguments: [])
-        check("zones: a Wine loader copied under the game's name is the key, not the folder",
+        check("zones: with no .exe to go by, a loader copied under the game's name is the key, not the folder",
               copy?.id == "wine:Assetto Corsa" && copy?.id == copyAfterUpdate?.id, "\(String(describing: copy))")
+        // Uncork: Steam runs from the copy bin/Steam; a game Uncork has no name for yet inherits that same copy.
+        let steamCopy = ZoneApp.identify(bundleID: wine, executable: "/rt/bin/Steam", name: "Steam",
+                                         arguments: ["C:\\Program Files (x86)\\Steam\\steam.exe", "-applaunch", "730"])
+        let helper = ZoneApp.identify(bundleID: wine, executable: "/rt/bin/Steam", name: "Steam",
+                                      arguments: ["C:\\Program Files (x86)\\Steam\\bin\\cef\\steamwebhelper.exe"])
+        let inherited = ZoneApp.identify(bundleID: wine, executable: "/rt/bin/Steam", name: "Steam",
+                                         arguments: ["C:\\Games\\Rally\\rally.exe"])
+        let ownCopy = ZoneApp.identify(bundleID: wine, executable: "/rt/bin/Counter-Strike 2", name: "Counter-Strike 2",
+                                       arguments: ["C:\\Steam\\steamapps\\common\\cs2\\cs2.exe"])
+        check("zones: a game on Steam's loader copy is not Steam",
+              inherited?.id == "wine:rally.exe" && steamCopy?.id == "wine:steam.exe" && helper?.id == "wine:steamwebhelper.exe",
+              "\(String(describing: inherited)) \(String(describing: steamCopy))")
+        check("zones: the inherited Steam name is not shown for a game, its own copy's name is",
+              inherited?.name == "rally.exe" && steamCopy?.name == "Steam" && ownCopy?.name == "Counter-Strike 2" && ownCopy?.id == "wine:cs2.exe",
+              "\(String(describing: inherited)) \(String(describing: ownCopy))")
         let game = ZoneApp.identify(bundleID: wine, executable: runtime + "wine64-preloader", name: "wine64-preloader",
                                     arguments: [runtime + "wine64-preloader", "C:\\Games\\Dirt Rally\\drt.exe", "-windowed"])
         let steam = ZoneApp.identify(bundleID: wine, executable: runtime + "wine64-preloader", name: "wine64-preloader",

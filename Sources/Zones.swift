@@ -193,9 +193,10 @@ struct ZoneApp: Codable, Hashable, Identifiable {
     }
 
     /// Wine reports one bundle identifier for every program it runs (Steam, its helpers, games started without
-    /// their own bundle), so for Wine the program is told apart by the loader's file name when it was copied under
-    /// the program's name, else by the Windows .exe on its command line. Only the file name counts: the folder of
-    /// the runtime changes with updates.
+    /// their own bundle), so for Wine the program is told apart by the Windows .exe on its command line, else by
+    /// the loader's file name when it was copied under the program's name. The .exe goes first: a game Uncork has
+    /// no name for yet runs from Steam's own loader copy ("Steam"), and only the .exe tells it from Steam. Only file
+    /// names count: the folder of the runtime changes with updates.
     static func identify(bundleID: String?, executable: String?, name: String?, arguments: [String]) -> ZoneApp? {
         let file = executable.map { ($0 as NSString).lastPathComponent } ?? ""
         guard isWine(bundleID) else {
@@ -203,12 +204,14 @@ struct ZoneApp: Codable, Hashable, Identifiable {
             return ZoneApp(id: id, name: name ?? (file.isEmpty ? id : file))
         }
         let usefulName = name.flatMap { genericWineNames.contains($0.lowercased()) ? nil : $0 }
-        if !file.isEmpty, !genericWineNames.contains(file.lowercased()) {
-            return ZoneApp(id: "wine:" + file, name: usefulName ?? file)
-        }
+        let copy = !file.isEmpty && !genericWineNames.contains(file.lowercased()) ? file : nil
         if let exe = arguments.lazy.compactMap(windowsExe).first {
-            return ZoneApp(id: "wine:" + exe.lowercased(), name: usefulName ?? exe)
+            // The copy's name reads better than "drt.exe", unless it is Steam's copy the game merely inherited:
+            // then the Dock says "Steam" too, and only the .exe is the game's own.
+            let inherited = copy?.lowercased() == "steam" && exe.lowercased() != "steam.exe"
+            return ZoneApp(id: "wine:" + exe.lowercased(), name: inherited ? exe : usefulName ?? copy ?? exe)
         }
+        if let copy { return ZoneApp(id: "wine:" + copy, name: usefulName ?? copy) }
         return nil
     }
 

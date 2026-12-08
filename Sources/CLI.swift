@@ -38,6 +38,9 @@ enum CLI {
                                       runs press travel over a --pressure-probe recording, motor still:
                                       how many steps would play, and how many land right before a click
       --two-finger-probe [wait s] [out.csv]  listen-only: waits for two fingers, records 25 s of per-finger force
+      --zone-apps [name]              how game zones would remember each running app (bundle id, loader, .exe, key);
+                                      with a name, only apps whose name or key contains it. Exit 1 if two
+                                      different programs would share one key
                                       and size, then says whether pressing one finger moves the other one's force
       --sand-ladder [wait seconds]    A/B for the finger: waits until one finger circles on the trackpad, then
                                       plays six sand recipes for 3 s each, a spoken number before each
@@ -73,6 +76,7 @@ enum CLI {
         case "--sand-bench": return sandBench(rest)
         case "--sand-ladder": return sandLadder(rest)
         case "--two-finger-probe": return twoFingerProbe(rest)
+        case "--zone-apps": return zoneApps(rest.first)
         case "--pressure-probe": return pressureProbe(rest)
         case "--pressure-replay": return pressureReplay(rest)
         case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
@@ -656,6 +660,36 @@ enum CLI {
 
 
     /// Is the force per finger, or one total shared out? Gas and brake on two thumbs need the first.
+    /// What ⌃⌥G would remember for every running app, so a check can see that a game and Steam get different keys.
+    static func zoneApps(_ filter: String?) -> Int32 {
+        var rows: [(pid: pid_t, bundle: String, loader: String, exe: String, key: String, name: String)] = []
+        for app in NSWorkspace.shared.runningApplications {
+            let wine = ZoneApp.isWine(app.bundleIdentifier)
+            let args = wine ? ZoneApp.processArguments(app.processIdentifier) : []
+            let ref = ZoneApp.of(app)
+            let row = (pid: app.processIdentifier, bundle: app.bundleIdentifier ?? "-",
+                       loader: app.executableURL?.lastPathComponent ?? "-",
+                       exe: args.lazy.compactMap(ZoneApp.windowsExe).first ?? "-",
+                       key: ref?.id ?? "(not remembered)", name: ref?.name ?? app.localizedName ?? "-")
+            if let f = filter?.lowercased(), !f.isEmpty,
+               ![row.name, row.key, row.bundle, row.loader, row.exe].contains(where: { $0.lowercased().contains(f) }) { continue }
+            rows.append(row)
+        }
+        rows.sort { ($0.key, $0.pid) < ($1.key, $1.pid) }
+        print("pid\tbundle\tloader\texe\tkey\tname")
+        for r in rows { print("\(r.pid)\t\(r.bundle)\t\(r.loader)\t\(r.exe)\t\(r.key)\t\(r.name)") }
+        // Several processes of one program share a key, that's fine; two different .exe files or loaders under one
+        // key are not: remembering one would catch the other.
+        var programs: [String: Set<String>] = [:]
+        for r in rows where r.key != "(not remembered)" { programs[r.key, default: []].insert(r.exe + "|" + r.loader) }
+        let clashes = programs.filter { $0.value.count > 1 }
+        for (key, set) in clashes.sorted(by: { $0.key < $1.key }) {
+            print("CLASH \(key): " + set.sorted().joined(separator: ", "))
+        }
+        print(clashes.isEmpty ? "zone-apps: \(rows.count) apps, every key is one program" : "zone-apps: \(clashes.count) shared keys")
+        return clashes.isEmpty ? 0 : 1
+    }
+
     static func twoFingerProbe(_ args: [String]) -> Int32 {
         let wait = Double(args.first ?? "") ?? 1800
         let out = args.dropFirst().first ?? "two-fingers.csv"

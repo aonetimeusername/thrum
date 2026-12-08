@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2 (8 December 2026)
+
+- Finishes the 1.1.1 fix. Uncork runs a game it has no name for yet from Steam's own loader, and 1.1.1 looked at the loader's name before the game's .exe, so such a game and Steam still shared one identity. Now the Windows .exe comes first and the loader's name only when there is no .exe. A Steam entry remembered in 1.1.1 is forgotten.
+- `Thrum --zone-apps` lists how ⌃⌥G would remember each running program and says if two programs would share one key.
+
 ## 1.1.1 (8 December 2026)
 
 - Game zones tell programs run by Wine apart. Wine gives Steam, its helpers and games without their own bundle the same identity, so in 1.1.0 ⌃⌥G in one of them remembered all of them, and the zones came on (holding the pointer) in Steam too. Now Thrum goes by the program's own name: the game's bundle, the loader copied under the game's name, or the Windows .exe it runs. If a program gives none of these, ⌃⌥G knocks and remembers nothing. A game remembered that way in 1.1.0 is forgotten; press ⌃⌥G in it once more.

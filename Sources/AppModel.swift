@@ -163,7 +163,7 @@ final class AppModel: ObservableObject {
         zoneSet = stored.data(forKey: "zoneSet").flatMap { try? JSONDecoder().decode(ZoneSet.self, from: $0) } ?? .standard
         // 1.1.0 could remember Wine as a whole ("org.winehq.wine"), which caught Steam and every Wine window: drop it.
         zoneApps = (stored.data(forKey: "zoneApps").flatMap { try? JSONDecoder().decode([ZoneApp].self, from: $0) } ?? [])
-            .filter { !ZoneApp.isWine($0.id) }
+            .filter { !ZoneApp.isWine($0.id) && $0.id.lowercased() != "wine:steam" }   // 1.1.1: Steam's loader copy, shared by games
         hasSeenWelcome = bool("hasSeenWelcome", false)
         checkUpdates = bool("checkUpdates", true)
         launchAtLogin = SMAppService.mainApp.status == .enabled
