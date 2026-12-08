@@ -62,7 +62,17 @@ enum Render {
     static func panel(to path: String) -> Int32 {
         prepareApp()
         let expand = ProcessInfo.processInfo.environment["THRUM_EXPAND"] == "1"
+        if ProcessInfo.processInfo.environment["THRUM_TEXTURE"] == "1" { AppModel.shared.textureOn = true; AppModel.shared.pressOn = true }
         return write(image(panelView(expand: expand, dark: dark), dark: dark), to: path)
+    }
+
+    static func zones(to path: String) -> Int32 {
+        prepareApp()
+        let model = AppModel.shared
+        model.zonesOn = true
+        model.zoneApps = []
+        let view = ZonesEditorView(model: model).background(VisualPanelBackground(dark: dark))
+        return write(image(view, dark: dark), to: path)
     }
 
     static func welcome(to path: String) -> Int32 {

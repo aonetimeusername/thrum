@@ -49,6 +49,12 @@ struct PanelView: View {
                 SectionTitle(text: tr("Feel", "Ощущения"))
                 feelCard
             }
+            if PressureEffect.forceSupported {
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionTitle(text: tr("Games", "Игры"))
+                    Card { zonesRow }
+                }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 SectionTitle(text: tr("Music", "Музыка"))
                 Card { musicRow }
@@ -141,13 +147,88 @@ struct PanelView: View {
                 }
                 ValueSlider(title: tr("Strength", "Сила"), value: $model.hoverStrength, range: 0.2...2, format: "×%.1f")
             }
-            FeatureRow(symbol: "water.waves", color: Brand.texture, title: tr("Ribbed pointer", "Рифлёный курсор"),
-                       subtitle: tr("A fine ripple while the pointer moves", "Мелкая рябь, пока ведёшь курсор"), isOn: $model.textureOn, showsDivider: false) {
-                ValueSlider(title: tr("Strength", "Сила"), value: $model.textureStrength, range: 0.2...2, format: "×%.1f")
-                ValueSlider(title: tr("Spacing", "Шаг"), value: $model.textureStep, range: 8...80, format: "%.0f pt")
+            FeatureRow(symbol: "water.waves", color: Brand.texture, title: tr("Pointer texture", "Текстура курсора"),
+                       subtitle: tr("Sand or ripples under your finger as the pointer moves", "Песок или рябь под пальцем, пока ведёшь курсор"),
+                       isOn: $model.textureOn, showsDivider: PressureEffect.forceSupported) {
+                Picker("", selection: $model.textureStyle) {
+                    ForEach(TextureStyle.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .controlSize(.small)
+                if model.textureStyle == .sand {
+                    HStack(spacing: 8) {
+                        Text(tr("Grain", "Зерно")).font(.system(size: 11)).foregroundStyle(.secondary)
+                        Picker("", selection: $model.sandGrain) {
+                            ForEach(SandGrain.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .controlSize(.small)
+                    }
+                    ValueSlider(title: tr("Strength", "Сила"), value: $model.sandStrength, range: 0.2...2, format: "×%.1f")
+                    ValueSlider(title: tr("Density", "Густота"), value: $model.sandDensity, range: 0.5...4, format: "%.1f /mm")
+                    if PressureEffect.forceSupported {
+                        ValueSlider(title: tr("Pressure", "Нажим"), value: $model.sandPressure, range: 0...1, format: "%.0f%%", scale: 100)
+                            .help(tr("Press harder than usual and the sand gets coarser. 0 % = the same however you press.",
+                                     "Давишь сильнее обычного — песок грубее. 0 % — одинаково, как ни дави."))
+                    }
+                } else {
+                    ValueSlider(title: tr("Strength", "Сила"), value: $model.textureStrength, range: 0.2...2, format: "×%.1f")
+                    ValueSlider(title: tr("Spacing", "Шаг"), value: $model.textureStep, range: 8...80, format: "%.0f pt")
+                }
+            }
+            if PressureEffect.forceSupported {
+                FeatureRow(symbol: "hand.point.down.fill", color: Brand.press, title: tr("Press travel", "Ход нажатия"),
+                           subtitle: tr("Faint steps as you press slowly toward the click, and on to the deep click",
+                                        "Лёгкие ступеньки, пока медленно дожимаешь до клика и дальше до глубокого"),
+                           isOn: $model.pressOn, showsDivider: false) {
+                    ForceMeter(pressure: model.input.pressure)
+                    ValueSlider(title: tr("Strength", "Сила"), value: $model.pressStrength, range: 0.2...2, format: "×%.1f")
+                    ValueSlider(title: tr("Steps", "Ступени"), value: $model.pressSteps, range: 1...3, format: "%.0f")
+                    if model.deepForce == 0 {
+                        Text(tr("To feel the way to the deep click, press through to the second click right here on this panel, 2–3 times.",
+                                "Чтобы чувствовать путь до глубокого клика, дожми до второго щелчка прямо здесь, на панели, 2–3 раза."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
         .opacity(model.enabled ? 1 : 0.5)
+    }
+
+    private var zonesRow: some View {
+        FeatureRow(symbol: "gamecontroller.fill", color: Brand.zones, title: tr("Game zones", "Игровые зоны"),
+                   subtitle: tr("Gas, brake and buttons on the trackpad, pressed with force",
+                                "Газ, тормоз и кнопки на трекпаде — силой нажатия"),
+                   isOn: $model.zonesOn, showsDivider: false) {
+            HStack(spacing: 8) {
+                Text(ZoneSet.presets.first { $0.id == model.zoneSet.preset }?.title ?? tr("Own set", "Свой набор"))
+                    .font(.system(size: 12))
+                Spacer()
+                Button(tr("Set up…", "Настроить…")) { ZonesWindow.show() }
+                    .controlSize(.small)
+            }
+            Text(model.zoneApps.isEmpty
+                 ? tr("In a game press ⌃⌥G and the zones turn on there.", "В игре нажми ⌃⌥G — зоны включатся в ней.")
+                 : (model.zonesActive ? tr("On now in ", "Сейчас работают в ") : tr("Turn on in ", "Включаются в "))
+                    + model.zoneApps.map(\.name).joined(separator: ", "))
+                .font(.system(size: 11))
+                .foregroundStyle(model.zonesActive ? Brand.zones : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !model.accessibilityGranted {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(.orange)
+                    Text(tr("Needs Accessibility access", "Нужен доступ «Универсальный доступ»"))
+                        .font(.system(size: 11)).foregroundStyle(.orange)
+                    Spacer()
+                    Button(tr("Open", "Открыть")) { model.askForAccessibility(); openPrivacy("Privacy_Accessibility") }
+                        .controlSize(.mini)
+                }
+            }
+        }
     }
 
     private var musicRow: some View {
@@ -373,4 +454,42 @@ struct PanelView: View {
 private struct HeightKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+
+/// Live force under the finger, with marks where the click and the deep click fire.
+struct ForceMeter: View {
+    let pressure: PressureEffect
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1.0 / 30)) { _ in
+            let force = Double(pressure.force)
+            let click = Double(pressure.clickThreshold)
+            let deep = pressure.deepThreshold.map(Double.init)
+            let top = max(deep ?? click * 2.6, click * 2) * 1.15
+            HStack(spacing: 8) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.1))
+                        Capsule()
+                            .fill(LinearGradient(colors: [Brand.press.opacity(0.7), Brand.press], startPoint: .leading, endPoint: .trailing))
+                            .frame(width: max(4, geo.size.width * min(1, force / top)))
+                        ForEach([click] + (deep.map { [$0] } ?? []), id: \.self) { mark in
+                            Rectangle().fill(Color.primary.opacity(0.45))
+                                .frame(width: 1.5, height: 9)
+                                .offset(x: geo.size.width * min(1, mark / top) - 0.75)
+                        }
+                    }
+                }
+                .frame(height: 9)
+                Text(deep == nil ? String(format: tr("click %.0f", "клик %.0f"), click)
+                                 : String(format: tr("%.0f · %.0f", "%.0f · %.0f"), click, deep!))
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 74, alignment: .trailing)
+            }
+            .help(tr("Force under your finger right now. The marks are where the click and the deep click fire.",
+                     "Сила нажатия прямо сейчас. Риски — где срабатывают клик и глубокий клик."))
+        }
+    }
 }

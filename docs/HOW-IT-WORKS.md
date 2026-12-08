@@ -89,6 +89,26 @@ Each finger is a 96-byte record: id at +16, state at +20 (3 touching, 4 touching
 
 All of this is covered by `Thrum --selftest` with synthetic finger tracks.
 
+## Force
+
+On a Force Touch trackpad the same record carries the force on the glass as a float at +52, in the driver's own units. No permission is needed to read it. On the 14-inch MacBook Pro we measured with the click set to Medium: a finger lying still presses up to about 90, the click fires at about 120 and lets go at about 70, and the deep click fires at about 330. The force a deep press reaches before macOS reports the second stage depends on how fast you press (we saw 330, 373 and 549 on the same Mac), so Thrum keeps the lowest of the last few.
+
+macOS doesn't tell a background app about the click stages: a global event monitor gets no pressure events at all. So Thrum learns the first click from this Mac's own clicks (the 10th percentile of the force at the last 15 presses) and the deep click only from presses on its own panel, where macOS does send the stages. `Thrum --pressure-probe` records a session of presses, and `Thrum --pressure-replay` plays it back through the press-travel logic.
+
+Press travel plays a step only on a deliberate, slow press: the force has to rise slower than about 700 units a second, stay put for 40 ms, and the finger has to stand still. An ordinary click goes from a light touch to the click in 40–100 ms and passes every step without a sound.
+
+## Sand
+
+The grains are Poisson-timed: their rate is the density (grains per mm) times the finger's speed, capped at 300 a second. A separate thread keeps one actuator handle open and sends a frame every 8 ms. Each frame holds a few short low tones (fine sand, 100–160 Hz, amplitude 0.135–0.215) or a base pulse at the driver's floor of 14 (coarse sand). Tones softer than about 0.1 were sent without a single error and still couldn't be felt, which is where those numbers come from. Pulses from the other effects go out on the same thread and win over grains, followed by 24 ms of quiet.
+
+Pressing harder than your usual pointing force (learned over a few seconds) makes the grain coarser, up to 2.5 times. A lighter touch leaves it as it is. After 600 seconds of sand within the last 1800, the rate halves until the window clears.
+
+## Game zones
+
+Each finger belongs to the zone it landed in until it lifts. Force becomes travel: 0 at 0.6 of the click force (a resting thumb), 1 at the deep click, which is capped at 2.8 times the click because a hard press overshoots. A pedal maps its start..full share of that travel to 0…1.
+
+macOS gives apps no virtual gamepad: the CoreHID virtual device needs an entitlement Apple grants on request. So the zones post CGEvents. A pedal's level becomes how long its key is held: a sigma-delta modulator keeps the average equal to the level and never switches faster than 18 ms, so no press falls between two frames of a 60 Hz game. Mouse steering keeps the mouse where the finger is relative to straight ahead and brings it back when the finger lifts. While the zones are on, an event tap holds the real pointer still as long as a finger is on the glass. Thrum marks its own events so the tap lets them through, and a button that went down before the hold always gets its up.
+
 ## Everything else
 
 - **Scroll and edges** come from ordinary `NSEvent` global monitors for scroll and mouse-move events, which need no permission.

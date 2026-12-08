@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 /// `--selftest`: checks the logic that does not need a finger: gesture math, screen edges,
 /// the beat detector on a synthetic drum loop, waveform building, menu bar icons.
@@ -22,6 +23,10 @@ enum SelfTest {
         melody()
         versions()
         waveforms()
+        sand()
+        press()
+        zones()
+        motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
         return failures == 0 ? 0 : 1
@@ -738,4 +743,399 @@ enum SelfTest {
             check("menu bar icon \(name)", NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil)
         }
     }
+
+    // MARK: sand
+
+    private static func sand() {
+        // Pulses always win the stream's slot, and grains wait 24 ms behind them.
+        var sched = StreamScheduler()
+        check("sand: a knock goes out ahead of due grains", sched.next(now: 1.0, pending: .knock, grains: 3) == .pulse("knock"))
+        check("sand: no grains right after a pulse", sched.next(now: 1.008, pending: nil, grains: 2) == .nothing)
+        check("sand: grains resume after the duck", sched.next(now: 1.030, pending: nil, grains: 2) == .grains(2))
+        check("sand: a tick never replaces a waiting knock", !StreamScheduler.replaces(.tick, .knock))
+        check("sand: a thump replaces a waiting knock", StreamScheduler.replaces(.thump, .knock))
+        check("sand: without a running stream pulses take the usual path", !TextureStream.shared.submit(.knock, intensity: 1))
+
+        // One finger at 50 mm/s with the pointer following: about density × speed grains a second.
+        func moving(_ t: SandTexture, from t0: Double, seconds: Double, mmPerS: Double, fingers: Int = 1,
+                    pointerMoves: Bool = true, start: Double = 30) -> Double {
+            var now = t0
+            var x = start
+            while now < t0 + seconds {
+                x += mmPerS / 120
+                var f = [finger(1, x, 30)]
+                if fingers == 2 { f.append(finger(2, x, 50)) }
+                t.fingerFrame(f, at: now, surface: surface)
+                let p = NSPoint(x: pointerMoves ? x * 10 : 500, y: 300)
+                t.pointerMoved(dx: mmPerS / 12, dy: 0, location: p, at: now)
+                now += 1.0 / 120
+            }
+            return now
+        }
+        var t = SandTexture(); t.enabled = true; t.density = 1.5; t.strength = 1
+        var now = moving(t, from: 0, seconds: 0.2, mmPerS: 50)
+        let r = t.rate(at: now, scrolling: false)
+        check("sand: 50 mm/s gives ~75 grains/s", r.map { (65...80).contains($0.lambda) } ?? false,
+              r.map { String(format: "%.0f/s, intensity %.2f, speed %.0f mm/s", $0.lambda, $0.intensity, t.currentSpeed) } ?? "nil")
+        check("sand: two-finger scroll is silent", t.rate(at: now, scrolling: true) == nil)
+        t.buttonChanged(at: now)
+        check("sand: silent around a click", t.rate(at: now + 0.01, scrolling: false) == nil)
+
+        t = SandTexture(); t.enabled = true
+        now = moving(t, from: 0, seconds: 0.2, mmPerS: 50, fingers: 2)
+        check("sand: two fingers are silent", t.rate(at: now, scrolling: false) == nil)
+
+        t = SandTexture(); t.enabled = true
+        now = moving(t, from: 0, seconds: 0.2, mmPerS: 50, pointerMoves: false)
+        check("sand: pinned at a screen edge is silent", t.rate(at: now, scrolling: false) == nil)
+
+        t = SandTexture(); t.enabled = true
+        now = moving(t, from: 0, seconds: 0.2, mmPerS: 0.5)
+        check("sand: a resting finger is silent", t.rate(at: now, scrolling: false) == nil)
+
+        t = SandTexture(); t.enabled = true
+        now = moving(t, from: 0, seconds: 0.2, mmPerS: 50)
+        now = moving(t, from: now, seconds: 0.2, mmPerS: 0.5, start: 30 + 50 * 0.2)
+        check("sand: stops when the finger stops", t.rate(at: now, scrolling: false) == nil)
+
+        t = SandTexture(); t.enabled = true
+        now = moving(t, from: 0, seconds: 0.3, mmPerS: 400)
+        let fast = t.rate(at: now, scrolling: false)
+        check("sand: capped at 300 grains/s", fast.map { $0.lambda <= SandTexture.maxRate && $0.intensity <= 1 } ?? false,
+              fast.map { String(format: "%.0f/s, intensity %.2f", $0.lambda, $0.intensity) } ?? "nil")
+
+        // Frames: at most 0.10 total amplitude, every grain inside the 8 ms frame.
+        var worstSum = 0.0, worstEnd = 0.0
+        for k in 0..<200 {
+            let g = TextureStream.makeGrains(1 + k % 4, startIndex: k)
+            worstSum = max(worstSum, g.reduce(0) { $0 + $1.amplitude })
+            for grain in g { worstEnd = max(worstEnd, grain.delayMS + Double(grain.periods) * 1000 / grain.hz) }
+        }
+        check("sand: frame amplitude stays ≤ 0.10", worstSum <= TextureStream.maxFrameAmplitude + 1e-9, String(format: "%.3f", worstSum))
+        check("sand: grains end inside the 8 ms frame", worstEnd <= 8.05, String(format: "%.2f ms", worstEnd))
+        let draws = (0..<20000).map { _ in TextureStream.poisson(0.6) }
+        let mean = Double(draws.reduce(0, +)) / Double(draws.count)
+        check("sand: grain counts average out right", abs(mean - 0.6) < 0.03, String(format: "mean %.3f", mean))
+    }
+
+
+    // MARK: press travel
+
+    private static func press() {
+        func run(_ e: PressureEffect, _ trace: [(force: Float, x: Double)], from t0: Double = 0, fingers: Int = 1) -> Double {
+            var t = t0
+            for s in trace {
+                var f = [Finger(id: 1, state: 4, x: Float(s.x / surface.width), y: 0.4, size: 1, pressure: s.force)]
+                if fingers == 2 { f.append(Finger(id: 2, state: 4, x: 0.7, y: 0.4, size: 1, pressure: s.force)) }
+                e.process(f, at: t, surface: surface)
+                t += 1.0 / 120
+            }
+            return t
+        }
+        func ramp(_ a: Float, _ b: Float, ms: Double, x: Double = 60, dx: Double = 0) -> [(force: Float, x: Double)] {
+            let n = max(2, Int(ms / 1000 * 120))
+            return (0..<n).map { i in (a + (b - a) * Float(i) / Float(n - 1), x + dx * Double(i)) }
+        }
+        var count = 0
+        var e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { _, _ in count += 1 }
+        // An ordinary click: a light touch to the click in ~50 ms. No steps may smear into it.
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 160, ms: 50) + ramp(160, 0, ms: 60))
+        check("press: an ordinary fast click plays no steps", count == 0, "\(count)")
+
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { _, _ in count += 1 }
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 125, ms: 500) + ramp(125, 0, ms: 200))
+        check("press: a slow press plays both steps before the click", count == 2, "\(count)")
+
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { _, _ in count += 1 }
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 125, ms: 500, dx: 0.3) + ramp(125, 0, ms: 200))
+        check("press: no steps while the finger slides", count == 0, "\(count)")
+
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { _, _ in count += 1 }
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 125, ms: 500) + ramp(125, 0, ms: 200), fingers: 2)
+        check("press: two fingers play nothing", count == 0, "\(count)")
+
+        // After the click: nothing until the deep click is calibrated, then two steps and a thud.
+        var keys: [String] = []
+        e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { w, _ in keys.append(w.key) }
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 130, ms: 60) + ramp(130, 400, ms: 500) + ramp(400, 0, ms: 200))
+        check("press: no deep steps before calibration", keys.isEmpty, keys.joined(separator: " "))
+        keys = []
+        e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { w, _ in keys.append(w.key) }
+        e.restoreDeep(340)
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 130, ms: 60) + ramp(130, 400, ms: 500) + ramp(400, 0, ms: 200))
+        check("press: calibrated deep press gives two deep steps and a thud", keys == ["deepstep", "deepstep", "bass"], keys.joined(separator: " "))
+
+        // Pressing again after easing off re-arms; holding still above a step doesn't repeat it.
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 1; e.player = { _, _ in count += 1 }
+        var t = run(e, ramp(10, 10, ms: 60) + ramp(10, 100, ms: 400) + ramp(100, 100, ms: 300))
+        t = run(e, ramp(100, 30, ms: 200) + ramp(30, 100, ms: 400), from: t)
+        check("press: one step per press, again after easing off", count == 2, "\(count)")
+
+        // The click threshold comes from real clicks, low percentile, taps ignored.
+        e = PressureEffect()
+        for force: Float in [4, 124, 133, 150, 190, 300, 128, 140] {
+            let at = run(e, [(force, 60)], from: t)
+            e.noteClick(at: at - 1.0 / 120)
+            t = at + 1
+        }
+        check("press: click threshold learned from clicks, taps ignored", (124...140).contains(e.clickThreshold) && e.clickSamples == 7,
+              "\(e.clickThreshold) from \(e.clickSamples)")
+
+        // Sand: at the usual pointing force nothing changes; pressing harder makes it stronger.
+        let s = SandTexture(); s.enabled = true; s.density = 1.5; s.strength = 1; s.pressureCoupling = 0.5
+        var now = 0.0, x = 30.0
+        func slide(_ force: Float, _ seconds: Double) -> (lambda: Double, intensity: Double)? {
+            var r: (lambda: Double, intensity: Double)?
+            let end = now + seconds
+            while now < end {
+                x += 50.0 / 120
+                s.fingerFrame([Finger(id: 1, state: 4, x: Float(x / surface.width), y: 0.4, size: 1, pressure: force)], at: now, surface: surface)
+                s.pointerMoved(dx: 50.0 / 12, dy: 0, location: NSPoint(x: x * 10, y: 300), at: now)
+                r = s.rate(at: now, scrolling: false) ?? r
+                now += 1.0 / 120
+            }
+            return r
+        }
+        let usual = slide(30, 3)
+        let hard = slide(120, 0.1)
+        check("sand: pressing 4× harder than usual makes it ~2× stronger",
+              (usual?.intensity ?? 0) > 0 && (1.6...2.4).contains((hard?.intensity ?? 0) / (usual?.intensity ?? 1)),
+              String(format: "usual %.2f, hard %.2f", usual?.intensity ?? 0, hard?.intensity ?? 0))
+        _ = slide(30, 3)
+        let light = slide(8, 0.1)
+        check("sand: a light touch keeps the usual grain (it faded out of feel before)",
+              abs((light?.intensity ?? 0) - (usual?.intensity ?? -1)) < 0.01,
+              String(format: "usual %.2f, light %.2f", usual?.intensity ?? 0, light?.intensity ?? 0))
+    }
+
+
+    private final class ZoneRecorder: ZoneOutput {
+        var log: [(t: Double, code: UInt16, down: Bool)] = []
+        var buttons: [(CGMouseButton, Bool)] = []
+        var now = 0.0
+        func key(_ code: UInt16, down: Bool) { log.append((now, code, down)) }
+        func mouse(_ button: CGMouseButton, down: Bool) { buttons.append((button, down)) }
+        var moved = (x: 0.0, y: 0.0)
+        func mouseMove(dx: Double, dy: Double) { moved.x += dx; moved.y += dy }
+        func held(_ code: UInt16, from: Double, to: Double) -> Double {
+            var down = false, since = from, total = 0.0
+            for e in log where e.code == code {
+                if e.t < from { down = e.down; continue }
+                if e.t > to { break }
+                if down { total += e.t - since }
+                down = e.down; since = e.t
+            }
+            if down { total += to - since }
+            return total / (to - from)
+        }
+    }
+
+    private static func zones() {
+        // Every preset is a full cover of the pad with no overlaps.
+        for p in ZoneSet.presets {
+            let set = p.make()
+            var hits = 0, overlaps = 0
+            for gx in 0..<20 { for gy in 0..<12 {
+                let x = (Double(gx) + 0.5) / 20, y = (Double(gy) + 0.5) / 12
+                let n = set.zones.filter { $0.contains(x: x, yFromTop: y) }.count
+                if n >= 1 { hits += 1 }; if n > 1 { overlaps += 1 }
+            } }
+            check("zones: preset \(p.id) covers the pad once", hits == 240 && overlaps == 0, "\(hits) covered, \(overlaps) twice")
+        }
+        for l in ZoneLayout.allCases {
+            let area = l.rects.reduce(0) { $0 + $1.2 * $1.3 }
+            check("zones: layout \(l.rawValue) fills the pad", abs(area - 1) < 1e-9, String(format: "area %.3f", area))
+        }
+        // The key modulator: 40 % gas holds W ~40 % of the time, never in taps shorter than a frame.
+        var m = KeyModulator()
+        var t = 0.0, on = 0.0, shortest = 1.0, lastSwitch = 0.0, prev = false
+        while t < 2 {
+            let d = m.step(level: 0.4, at: t)
+            if d { on += 0.004 }
+            if d != prev { if t > 0.1 { shortest = min(shortest, t - lastSwitch) }; lastSwitch = t; prev = d }
+            t += 0.004
+        }
+        check("zones: 40 % pedal holds the key ~40 % of the time", (0.36...0.44).contains(on / 2), String(format: "%.0f%%", on / 2 * 100))
+        check("zones: no key tap shorter than a game frame", shortest >= KeyModulator.minDwell - 0.001, String(format: "%.0f ms", shortest * 1000))
+
+        // The engine end to end with recorded output: gas in the bottom right, steer on top.
+        let z = GameZones()
+        let rec = ZoneRecorder()
+        z.output = rec
+        z.usesTimer = false
+        z.player = { _, _ in }
+        // This Mac's numbers (08.12.2026): click ~120, a resting finger up to ~88, deep learned at 549
+        // after an overshoot (the real deep click is ~330).
+        z.calibrate(click: 120, deep: 549)
+        check("zones: rest and deep come from the click, deep capped", z.restForce == 72 && z.deepForce == 336,
+              "rest \(z.restForce), deep \(z.deepForce)")
+        z.set = ZoneSet.presets[0].make()
+        let surface = CGSize(width: 124.8, height: 76.8)
+        func run(_ seconds: Double, _ fingers: () -> [Finger]) {
+            let end = rec.now + seconds
+            while rec.now < end {
+                z.process(fingers(), at: rec.now, surface: surface)
+                z.tick(at: rec.now)
+                rec.now += 0.004
+            }
+        }
+        // Not active: nothing goes out.
+        run(0.3) { [Finger(id: 1, state: 4, x: 0.8, y: 0.2, size: 1, pressure: 150)] }
+        check("zones: off means no keys", rec.log.isEmpty, "\(rec.log.count) events")
+        rec.now = 0; z.setActive(true)
+        let w = UInt16(kVK_ANSI_W), s = UInt16(kVK_ANSI_S), a = UInt16(kVK_ANSI_A), dKey = UInt16(kVK_ANSI_D)
+        // A thumb just lying on the gas (force up to 88) gives no gas at all.
+        run(0.5) { [Finger(id: 9, state: 4, x: 0.8, y: 0.2, size: 1, pressure: 88)] }
+        check("zones: a resting thumb gives no gas", rec.held(w, from: 0, to: 0.5) == 0)
+        run(0.2) { [] }
+        rec.log.removeAll(); rec.now = 0
+        // Gas half way: travel 0.3 on a 10...50 % pedal -> 50 %.
+        let half: Float = 72 + 0.3 * 264
+        run(2) { [Finger(id: 1, state: 4, x: 0.8, y: 0.2, size: 1, pressure: half)] }
+        let gas = rec.held(w, from: 0.3, to: 2)
+        check("zones: half gas holds W about half the time", (0.4...0.6).contains(gas), String(format: "%.0f%%", gas * 100))
+        check("zones: the brake stays off while only the gas is pressed", rec.held(s, from: 0, to: 2) == 0)
+        // Full brake on the left while the gas lifts.
+        run(0.5) { [Finger(id: 2, state: 4, x: 0.2, y: 0.2, size: 1, pressure: 330)] }
+        check("zones: full brake holds S", rec.held(s, from: rec.now - 0.4, to: rec.now) > 0.97)
+        check("zones: lifting the gas lets W go", rec.held(w, from: rec.now - 0.4, to: rec.now) == 0)
+        // Steering: land on top, slide 10 mm right.
+        let x0: Float = 0.5
+        var slide: Float = 0
+        run(0.6) {
+            slide = min(slide + 0.002, Float(10 / surface.width))
+            return [Finger(id: 3, state: 4, x: x0 + slide, y: 0.8, size: 1, pressure: 40)]
+        }
+        let right = rec.held(dKey, from: rec.now - 0.3, to: rec.now), left = rec.held(a, from: rec.now - 0.3, to: rec.now)
+        check("zones: sliding right steers right", right > 0.5 && left == 0, String(format: "D %.0f%%, A %.0f%%", right * 100, left * 100))
+        // A finger keeps the zone it landed in even when it slides into another one.
+        run(0.4) { [Finger(id: 3, state: 4, x: 0.8, y: 0.2, size: 1, pressure: 330)] }
+        check("zones: a finger keeps the zone it landed in", rec.held(w, from: rec.now - 0.3, to: rec.now) == 0)
+        // Holding the brake and switching the zones off lets every key go.
+        run(0.3) { [Finger(id: 4, state: 4, x: 0.2, y: 0.2, size: 1, pressure: 330)] }
+        z.setActive(false)
+        let stillDown = Set(rec.log.reduce(into: [UInt16: Bool]()) { $0[$1.code] = $1.down }.filter { $0.value }.keys)
+        check("zones: switching off releases every key", stillDown.isEmpty && !z.holdsSomething, "\(stillDown)")
+        // No fresh frames (the finger left without a lift frame): keys let go within a moment.
+        z.setActive(true)
+        run(0.3) { [Finger(id: 5, state: 4, x: 0.2, y: 0.2, size: 1, pressure: 330)] }
+        let stale = rec.now
+        while rec.now < stale + 0.3 { z.tick(at: rec.now); rec.now += 0.004 }
+        check("zones: no frames means no held keys", !z.holdsSomething)
+        z.setActive(false)
+        // Shooter: the deep click adds the right button, letting off releases it.
+        let shooter = GameZones()
+        let rec2 = ZoneRecorder()
+        shooter.output = rec2; shooter.player = { _, _ in }
+        shooter.usesTimer = false
+        shooter.calibrate(click: 120, deep: 549)
+        shooter.set = ZoneSet.presets[2].make()
+        shooter.setActive(true)
+        for (force, secs) in [(Float(120), 0.2), (340, 0.2), (200, 0.2)] {
+            let end = rec2.now + secs
+            while rec2.now < end {
+                shooter.process([Finger(id: 1, state: 4, x: 0.5, y: 0.5, size: 1, pressure: force)], at: rec2.now, surface: surface)
+                shooter.tick(at: rec2.now); rec2.now += 0.004
+            }
+        }
+        shooter.setActive(false)
+        let rights = rec2.buttons.filter { $0.0 == .right }.map(\.1)
+        check("zones: deep click presses and releases the right button", rights == [true, false], "\(rights)")
+        // Platformer: a key goes down at the click-ish force, not before, and up when let off.
+        let plat = GameZones()
+        let rec3 = ZoneRecorder()
+        plat.output = rec3; plat.player = { _, _ in }; plat.usesTimer = false
+        plat.calibrate(click: 120, deep: 549)
+        plat.set = ZoneSet.presets[3].make()
+        plat.setActive(true)
+        var marks: [Bool] = []
+        for force: Float in [88, 100, 125, 95, 70] {
+            let end = rec3.now + 0.15
+            while rec3.now < end {
+                plat.process([Finger(id: 1, state: 4, x: 0.15, y: 0.5, size: 1, pressure: force)], at: rec3.now, surface: surface)
+                plat.tick(at: rec3.now); rec3.now += 0.004
+            }
+            marks.append(plat.holdsSomething)
+        }
+        plat.setActive(false)
+        check("zones: a key zone presses near the click and lets go below it", marks == [false, false, true, true, false], "\(marks)")
+
+        // Shared driver for the rest: one finger path through a set, recorded.
+        func drive(_ set: ZoneSet, _ path: [(x: Float, y: Float, force: Float)], step: Double = 0.008)
+            -> (rec: ZoneRecorder, feel: [String], engine: GameZones) {
+            let g = GameZones()
+            let r = ZoneRecorder()
+            var felt: [String] = []
+            g.output = r; g.player = { w, _ in felt.append(w.key) }; g.usesTimer = false
+            g.calibrate(click: 120, deep: 549)
+            g.set = set
+            g.setActive(true)
+            for p in path {
+                g.process([Finger(id: 1, state: 4, x: p.x, y: p.y, size: 1, pressure: p.force)], at: r.now, surface: surface)
+                g.tick(at: r.now); r.now += step
+            }
+            return (r, felt, g)
+        }
+        // Camera like a mouse: 10 mm to the right in the top zone moves the mouse right, ~14 pt per mm.
+        var action = ZoneSet.presets.first { $0.id == "action" }!.make()
+        let tenMM = Float(10 / surface.width)
+        var path = (0...40).map { i in (x: 0.4 + tenMM * Float(i) / 40, y: Float(0.8), force: Float(60)) }
+        var r = drive(action, path)
+        check("zones: camera follows the finger like a mouse", (120...160).contains(r.rec.moved.x) && abs(r.rec.moved.y) < 2,
+              String(format: "dx %.0f, dy %.0f", r.rec.moved.x, r.rec.moved.y))
+        check("zones: moving the camera clicks nothing", r.rec.buttons.isEmpty)
+        // Camera stick: held 10 mm right of where it landed keeps turning (more after longer).
+        action.zones[0].isStick = true
+        path = [(0.4, 0.8, 60)] + Array(repeating: (x: 0.4 + tenMM, y: Float(0.8), force: Float(60)), count: 60)
+        let short = drive(action, path).rec.moved.x
+        path += Array(repeating: (x: 0.4 + tenMM, y: Float(0.8), force: Float(60)), count: 60)
+        let long = drive(action, path).rec.moved.x
+        check("zones: a stick camera keeps turning while held", short > 50 && long > short * 1.7, String(format: "%.0f then %.0f", short, long))
+        // A camera click at the trackpad's click force is the left button.
+        path = (0..<40).map { i in (x: 0.4, y: 0.8, force: Float(i < 20 ? 130 : 60)) }
+        r = drive(action, path)
+        let lefts = r.rec.buttons.filter { $0.0 == .left }.map(\.1)
+        check("zones: a click in the camera zone is a left click", lefts == [true, false], "\(lefts)")
+        // Mouse steering: the mouse follows the slide and comes back to straight when the finger lifts.
+        var race = ZoneSet.presets[0].make()
+        race.zones[0].steersByMouse = true
+        path = (0...40).map { i in (x: 0.5 + tenMM * Float(i) / 40, y: Float(0.8), force: Float(40)) }
+        r = drive(race, path)
+        let atSlide = r.rec.moved.x
+        for _ in 0..<5 { r.engine.process([], at: r.rec.now, surface: surface); r.engine.tick(at: r.rec.now); r.rec.now += 0.008 }
+        check("zones: mouse steering follows the slide, then returns to straight", atSlide > 150 && abs(r.rec.moved.x) < 1,
+              String(format: "at slide %.0f, after lift %.0f", atSlide, r.rec.moved.x))
+        check("zones: mouse steering presses no keys", r.rec.log.isEmpty)
+        // Steering feel: one knock at full lock, one tick coming back to straight.
+        race.zones[0].steersByMouse = false
+        let lock = Float(16 / surface.width)
+        path = (0...30).map { i in (x: 0.5 + lock * Float(i) / 30, y: Float(0.8), force: Float(40)) }
+        path += (0...30).map { i in (x: 0.5 + lock - lock * Float(i) / 30, y: Float(0.8), force: Float(40)) }
+        r = drive(race, path)
+        check("zones: steering knocks at full lock and ticks at straight", r.feel == ["knock", "tick"], "\(r.feel)")
+        // A palm landing on the very edge is not a finger.
+        path = Array(repeating: (x: Float(0.99), y: Float(0.2), force: Float(330)), count: 30)
+        r = drive(ZoneSet.presets[0].make(), path)
+        check("zones: a palm on the edge does nothing", r.rec.log.isEmpty)
+    }
+
+
+    private static func motorBudget() {
+        var b = TextureStream.MotorBudget()
+        var t = 1000.0
+        // 9 minutes of sand: full density.
+        while t < 1000 + 540 { b.add(0.008, at: t); t += 0.008 }
+        check("motor limit: under 10 min of sand in 30, full density", b.factor(at: t) == 1, String(format: "%.0f s used", b.used(at: t)))
+        // 2 more minutes: thinned.
+        while t < 1000 + 660 { b.add(0.008, at: t); t += 0.008 }
+        check("motor limit: past 10 min of sand in 30, half density", b.factor(at: t) == 0.5, String(format: "%.0f s used", b.used(at: t)))
+        // Half an hour of rest clears it.
+        t += 1800
+        check("motor limit: clears after a quiet half hour", b.factor(at: t) == 1, String(format: "%.0f s used", b.used(at: t)))
+    }
+
 }

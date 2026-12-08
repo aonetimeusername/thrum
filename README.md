@@ -17,10 +17,24 @@ There is a motor under your MacBook's trackpad. It fakes the click you feel when
 | **Swipes** | One thump once a three- or four-finger swipe has travelled about 22 mm, roughly where macOS switches desktops or opens Mission Control. On the last desktop you get a knock instead, because there is nowhere to go. Swipes you have switched off in Trackpad settings stay silent. |
 | **Screen edges** | A knock when the pointer runs into an edge that has no other display behind it, and a heavier one in the corners. |
 | **Feel buttons** | A tap when the pointer slides onto a button, link, menu item or Dock icon. Off by default, needs Accessibility access. |
-| **Ribbed pointer** | A faint ripple while the pointer moves. Off by default. It's there because it's fun. |
+| **Pointer texture** | Fine sand under your finger while the pointer moves: grains come faster as you move faster and get coarser when you press harder. Coarse sand and ripples are there too. Off by default. |
+| **Press travel** | Press slowly and you feel one or two light steps on the way to the click, and more on the way to the deep click, like a key with travel. It changes nothing in macOS, it's only feel. Off by default. |
 | **Beat haptics** | Thrum listens to what the Mac plays, finds the kick drum and the snare, and pulses under your finger on the beat. It allows for the output's delay, including a rough guess for Bluetooth headphones that you can fine-tune. Off by default, needs System Audio Recording. |
 
 Every effect has its own switch and strength. When no finger is on the trackpad Thrum stays still, because then you would only hear the motor tick instead of feeling it.
+
+The sand keeps the motor busy for as long as the pointer moves, and nobody knows what hours of that do to it. So after ten minutes of sand within half an hour, the grains come half as often until the motor has had a rest.
+
+## Game zones
+
+The trackpad can also be a controller. Split it into sections and give each one a job: gas and brake that go deeper the harder you press, steering by sliding a finger, a camera, keys, clicks. Ready-made sets cover racing, shooters, action games and platformers, and you can change any section in a window that shows your fingers and how hard they press, live.
+
+- The zones only work while a game you picked is in front. In the game, press **⌃⌥G** and Thrum remembers it; press it again to forget it. Switch away from the game and the zones let go of every key at once.
+- Steering clicks as it passes straight ahead and knocks at full lock, so you don't need to look at the trackpad. Pressing the gas hums.
+- macOS has no virtual gamepad an app like this can use, so the zones press keys and move the mouse. Keys are either down or up, so half the gas means W held half the time in quick bursts. Some games smooth that out, some don't. For smooth steering, switch the zone to the mouse and turn on mouse steering in the game.
+- Needs Accessibility access, to press keys and to hold the pointer still while your fingers are on the zones.
+
+<p align="center"><img src="docs/media/zones-en.png" width="722" alt="The game zones editor: a trackpad split into steering, brake and gas"></p>
 
 <p align="center">
   <img src="docs/media/panel-en-dark.png" width="368" alt="The Thrum panel in the menu bar">
@@ -36,7 +50,7 @@ Every effect has its own switch and strength. When no finger is on the trackpad 
 
 The app is signed with a Developer ID and notarized by Apple. Thrum asks for two permissions, each once, and works without them, only with less:
 
-- **Accessibility**, to tell where a page ends and for *Feel buttons*: Thrum asks the app under the pointer what kind of element is there and whether it moved when you scrolled. Without it, scrolling ticks all the way, end of page or not.
+- **Accessibility**, to tell where a page ends, for *Feel buttons* and for game zones: Thrum asks the app under the pointer what kind of element is there and whether it moved when you scrolled, and game zones press keys with it. Without it, scrolling ticks all the way, end of page or not, and game zones do nothing.
 - **System Audio Recording**, for *Beat haptics* and the speaker experiment: the sound is analysed in memory and never written anywhere.
 
 ## The experiment: a trackpad that plays music

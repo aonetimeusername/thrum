@@ -9,9 +9,14 @@ struct Finger {
     var x: Float          // 0...1, left to right
     var y: Float          // 0...1, bottom to top
     var size: Float
+    /// Force on the glass from the Force Touch sensors (+52). Units are the driver's own; 0 on
+    /// trackpads without force sensing. Calibrated against the system click with `--pressure-probe`.
+    var pressure: Float = 0
 }
 
 /// Raw finger data straight from the trackpad (no permission needed).
+/// Record layout (96 bytes): id +16, state +20, normalized x/y +32/+36 and their velocity +40/+44,
+/// capacitance total +48, force +52, angle +56, ellipse axes +60/+64, position in mm +68/+72, density +92.
 /// Used to know whether a finger is on the pad and to recognise pinch / rotate / swipes.
 final class TouchMonitor {
     static let shared = TouchMonitor()
@@ -87,7 +92,8 @@ final class TouchMonitor {
                                state: p.load(fromByteOffset: 20, as: Int32.self),
                                x: p.load(fromByteOffset: 32, as: Float.self),
                                y: p.load(fromByteOffset: 36, as: Float.self),
-                               size: p.load(fromByteOffset: 48, as: Float.self))
+                               size: p.load(fromByteOffset: 48, as: Float.self),
+                               pressure: p.load(fromByteOffset: 52, as: Float.self))
                 fingers.append(f)
             }
         }

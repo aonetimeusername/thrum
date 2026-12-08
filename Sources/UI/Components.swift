@@ -13,6 +13,8 @@ enum Brand {
     static let edges = Color(red: 0.96, green: 0.62, blue: 0.04)
     static let buttons = Color(red: 0.93, green: 0.28, blue: 0.60)
     static let texture = Color(red: 0.39, green: 0.45, blue: 0.55)
+    static let press = Color(red: 0.36, green: 0.42, blue: 0.86)
+    static let zones = Color(red: 0.11, green: 0.62, blue: 0.46)
     static let music = accent
     static let speaker = Color(red: 0.94, green: 0.27, blue: 0.27)
 }

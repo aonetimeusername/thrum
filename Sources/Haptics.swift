@@ -115,6 +115,8 @@ final class HapticEngine {
     private var actuations: [String: UnsafeMutableRawPointer] = [:]
 
     var stats: Stats { lock.lock(); defer { lock.unlock() }; return _stats }
+    /// When the last pulse went out the usual way (the force reading shakes for a moment after one).
+    var lastPulseAt: Double { lock.lock(); defer { lock.unlock() }; return lastPulse }
     private(set) var deviceDescription = ""
 
     /// Checked once: the UI asks on every redraw.
@@ -135,10 +137,19 @@ final class HapticEngine {
 
     /// Request a pulse. Dropped when no finger is on the trackpad (if required) or when
     /// the previous pulse is still being sent / was less than `minInterval` ago.
+    /// Game zones are on: the game owns the trackpad, Thrum's own effects stay quiet
+    /// (the zones play their own feel through `playNow`).
+    var gameMode = false
+
     func play(_ wave: Waveform, strength: Double) {
-        guard enabled else { return }
+        guard enabled, !gameMode else { return }
         if requireTouch && !TouchMonitor.shared.isTouching(within: 0.12) {
             count { $0.droppedNoTouch += 1 }
+            return
+        }
+        // While the sand streams, its thread owns the motor: the pulse goes out on its next hop.
+        if TextureStream.shared.submit(wave, intensity: Self.intensity(for: wave, strength: strength * masterStrength)) {
+            count { $0.sent += 1 }
             return
         }
         let now = CACurrentMediaTime()

@@ -31,7 +31,22 @@ enum CLI {
                                       if the page moved
       --scroll-probe survey           what it would anchor to over every window on screen
       --scroll-probe ends [x y]       where the page under the point ends, read from its structure
-      --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1)
+      --pressure-probe [seconds] [out.csv]
+                                      listens only (the motor stays still): force from the raw finger frames
+                                      next to the system's own click stages, to calibrate the thresholds
+      --pressure-replay <file.csv> [steps] [deep]
+                                      runs press travel over a --pressure-probe recording, motor still:
+                                      how many steps would play, and how many land right before a click
+      --two-finger-probe [wait s] [out.csv]  listen-only: waits for two fingers, records 25 s of per-finger force
+                                      and size, then says whether pressing one finger moves the other one's force
+      --sand-ladder [wait seconds]    A/B for the finger: waits until one finger circles on the trackpad, then
+                                      plays six sand recipes for 3 s each, a spoken number before each
+      --sand-bench [seconds] [mm/s] [strength]
+                                      streams the sand texture at a pretend finger speed (defaults 1.5 s,
+                                      60 mm/s, 0.3) with one tick halfway, and prints what the motor took
+      --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1,
+                                      THRUM_TEXTURE=1: pointer texture and press travel on)
+      --render-zones <out.png>        the game zones editor as a PNG
       --render-welcome <out.png>      the welcome window as a PNG
       --render-hero <out.png>         the README / site banner
       --render-dmg-background <out.png> [scale]
@@ -55,7 +70,13 @@ enum CLI {
         case "--speaker-tune": return speakerTune()
         case "--melody": return melody(rest)
         case "--scroll-probe": return scrollProbe(rest)
+        case "--sand-bench": return sandBench(rest)
+        case "--sand-ladder": return sandLadder(rest)
+        case "--two-finger-probe": return twoFingerProbe(rest)
+        case "--pressure-probe": return pressureProbe(rest)
+        case "--pressure-replay": return pressureReplay(rest)
         case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
+        case "--render-zones": return Render.zones(to: rest.first ?? "zones.png")
         case "--render-welcome": return Render.welcome(to: rest.first ?? "welcome.png")
         case "--render-hero": return Render.hero(to: rest.first ?? "hero.png")
         case "--render-dmg-background": return Render.dmgBackground(to: rest.first ?? "dmg.png", scale: Double(rest.dropFirst().first ?? "") ?? 1)
@@ -444,4 +465,261 @@ enum CLI {
         Log.write("speaker done: sent \(speaker.framesSent), failed \(speaker.framesFailed), late \(speaker.lateFrames), worst \(String(format: "%.1f", speaker.worstLateMS)) ms")
         return speaker.framesFailed == 0 ? 0 : 1
     }
+
+    /// Streams sand without a finger (the stream itself has no finger gate) and reports timing and CPU.
+    static func sandBench(_ args: [String]) -> Int32 {
+        let seconds = Double(args.first ?? "") ?? 1.5
+        let speed = Double(args.dropFirst().first ?? "") ?? 60
+        let strength = Double(args.dropFirst(2).first ?? "") ?? 0.3
+        guard MT.hapticsAvailable, !MT.actuatorDevices().isEmpty else { print("actuator not available"); return 1 }
+        let stream = TextureStream.shared
+        let density = 1.5
+        let level = max(0.35, min(1, 0.35 + 0.65 * (speed / 120).squareRoot())) * strength
+        let end = CACurrentMediaTime() + seconds
+        stream.source = { now in now < end ? (min(SandTexture.maxRate, density * speed), level) : nil }
+        let cpu0 = clock()
+        let started = CACurrentMediaTime()
+        stream.poke()
+        Thread.sleep(forTimeInterval: seconds / 2)
+        let tickTaken = stream.submit(.tick, intensity: 0.8)
+        Thread.sleep(forTimeInterval: seconds / 2 + stream.idleAfter + 0.3)
+        let wall = CACurrentMediaTime() - started
+        let cpu = Double(clock() - cpu0) / Double(CLOCKS_PER_SEC)
+        let s = stream.stats
+        print(String(format: "sand %.1f s at %.0f mm/s (%.0f grains/s asked), intensity %.2f", seconds, speed, density * speed, level))
+        print("hops \(s.hops), grain frames \(s.grainFrames), grains \(s.grains), pulses \(s.pulses), failed \(s.failed), sessions \(s.sessions)")
+        print(String(format: "grains/s actual %.0f, send %.2f ms avg, late hops %d (worst %.1f ms)",
+                     Double(s.grains) / seconds, s.grainFrames > 0 ? s.sendMS / Double(s.grainFrames) : 0, s.late, s.worstLateMS))
+        print(String(format: "tick through the stream: %@, CPU %.0f %% of one core over %.1f s", tickTaken ? "yes" : "NO", 100 * cpu / wall, wall))
+        print("still live after the end: \(stream.isLive ? "YES (bad)" : "no")")
+        return s.failed == 0 && tickTaken && !stream.isLive ? 0 : 1
+    }
+
+
+    /// Records force from the finger frames and the system's click events side by side. Nothing is played.
+    static func pressureProbe(_ args: [String]) -> Int32 {
+        let seconds = Double(args.first ?? "") ?? 60
+        let out = args.dropFirst().first ?? "pressure.csv"
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+        let lock = NSLock()
+        var rows: [String] = ["t,kind,pressure,size,stage,fingers"]
+        var frames: [(t: Double, p: Float, size: Float)] = []
+        var downs: [Double] = [], ups: [Double] = []
+        var stageEvents: [(t: Double, stage: Int, p: Float)] = []
+        let t0 = CACurrentMediaTime()
+        TouchMonitor.shared.onFrame.append { fingers, now in
+            guard let f = fingers.first else { return }
+            lock.lock()
+            frames.append((now - t0, f.pressure, f.size))
+            rows.append(String(format: "%.4f,frame,%.3f,%.3f,,%d", now - t0, f.pressure, f.size, fingers.count))
+            lock.unlock()
+        }
+        TouchMonitor.shared.start()
+        let mask: NSEvent.EventTypeMask = [.pressure, .leftMouseDown, .leftMouseUp]
+        let monitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { e in
+            let t = CACurrentMediaTime() - t0
+            lock.lock()
+            switch e.type {
+            case .leftMouseDown: downs.append(t); rows.append(String(format: "%.4f,down,,,,", t))
+            case .leftMouseUp: ups.append(t); rows.append(String(format: "%.4f,up,,,,", t))
+            case .pressure:
+                stageEvents.append((t, e.stage, e.pressure))
+                rows.append(String(format: "%.4f,stage,%.3f,,%d,", t, e.pressure, e.stage))
+            default: break
+            }
+            lock.unlock()
+        }
+        print("listening \(Int(seconds)) s: rest a finger, click lightly, then press through to the deep click; repeat a few times")
+        Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            TouchMonitor.shared.stop()
+            lock.lock(); defer { lock.unlock() }
+            try? rows.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+            func at(_ t: Double) -> Float? {
+                frames.min { abs($0.t - t) < abs($1.t - t) }.flatMap { abs($0.t - t) < 0.05 ? $0.p : nil }
+            }
+            func peak(_ from: Double, _ to: Double) -> Float? { frames.filter { $0.t >= from && $0.t <= to }.map(\.p).max() }
+            let all = frames.map(\.p).sorted()
+            print("frames with a finger: \(frames.count)" + (all.isEmpty ? "" : String(format: ", force min %.1f, median %.1f, p90 %.1f, max %.1f",
+                  all.first!, all[all.count / 2], all[all.count * 9 / 10], all.last!)))
+            print("clicks (system): \(downs.count) down, \(ups.count) up")
+            for (i, d) in downs.enumerated() {
+                let u = ups.first { $0 > d } ?? d + 1
+                print(String(format: "  click %d at %.2f s: force at down %@, peak while held %@, held %.2f s", i + 1, d,
+                             at(d).map { String(format: "%.1f", $0) } ?? "?", peak(d, u).map { String(format: "%.1f", $0) } ?? "?", u - d))
+            }
+            let stages = Set(stageEvents.map(\.stage)).sorted()
+            print("pressure events seen by a background app: \(stageEvents.count)" + (stages.isEmpty ? "" : ", stages \(stages)"))
+            var last = 0
+            for e in stageEvents where e.stage != last {
+                print(String(format: "  stage %d → %d at %.2f s, frame force %@", last, e.stage, e.t, at(e.t).map { String(format: "%.1f", $0) } ?? "?"))
+                last = e.stage
+            }
+            print("csv: \(out)")
+            exit(0)
+        }
+        app.run()
+        return 0
+    }
+
+
+    /// Feeds a recorded force trace through PressureEffect without the motor.
+    static func pressureReplay(_ args: [String]) -> Int32 {
+        guard let path = args.first, let text = try? String(contentsOfFile: path, encoding: .utf8) else {
+            print("usage: --pressure-replay <file.csv> [steps] [deep]"); return 1
+        }
+        let effect = PressureEffect()
+        effect.enabled = true
+        effect.steps = Int(args.dropFirst().first ?? "") ?? 2
+        if let deep = Float(args.dropFirst(2).first ?? "") { effect.restoreDeep(deep) }
+        var played: [(t: Double, key: String)] = []
+        var now = 0.0
+        effect.player = { w, _ in played.append((now, w.key)) }
+        var downs: [Double] = []
+        for line in text.split(separator: "\n").dropFirst() {
+            let c = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+            guard c.count >= 3, let t = Double(c[0]) else { continue }
+            now = t
+            switch c[1] {
+            case "frame":
+                let f = Finger(id: 1, state: 4, x: 0.5, y: 0.5, size: Float(c[3]) ?? 1, pressure: Float(c[2]) ?? 0)
+                effect.process([f], at: t, surface: CGSize(width: 124.8, height: 76.8))
+            case "down":
+                downs.append(t)
+                effect.noteClick(at: t)
+            default: break
+            }
+        }
+        let beforeClick = played.filter { p in downs.contains { $0 - p.t >= 0 && $0 - p.t < 0.12 } }
+        print("clicks \(downs.count), learned click threshold \(Int(effect.clickThreshold))")
+        print("pulses \(played.count): " + Dictionary(grouping: played, by: \.key).map { "\($0.key) \($0.value.count)" }.sorted().joined(separator: ", "))
+        print("steps within 120 ms before a click: \(beforeClick.count)")
+        for p in played { print(String(format: "  %.2f s %@", p.t, p.key)) }
+        return 0
+    }
+
+
+    /// Six sand recipes in a row, so a finger can say which one reads as sand.
+    static func sandLadder(_ args: [String]) -> Int32 {
+        let wait = args.first.flatMap(Double.init) ?? 1800
+        let stages = TextureStream.Recipe.presets.map { (name: $0.name, recipe: $0, intensity: 1.0) }
+        guard MT.hapticsAvailable, !MT.actuatorDevices().isEmpty else { print("actuator not available"); return 1 }
+        let lock = NSLock()
+        var moving = 0, speed = 0.0
+        var last: (x: Float, y: Float, t: Double)?
+        TouchMonitor.shared.onFrame.append { fingers, now in
+            lock.lock(); defer { lock.unlock() }
+            guard fingers.count == 1, let f = fingers.first else { last = nil; moving = 0; return }
+            if let l = last, now - l.t > 0, now - l.t < 0.05 {
+                let s = TouchMonitor.shared.surfaceMM
+                let v = hypot(Double(f.x - l.x) * s.width, Double(f.y - l.y) * s.height) / (now - l.t)
+                speed += 0.2 * (v - speed)
+                moving = speed > 15 ? moving + 1 : 0
+            }
+            last = (f.x, f.y, now)
+        }
+        TouchMonitor.shared.start()
+        func say(_ text: String) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/say")
+            p.arguments = ["-v", "Milena", text]
+            try? p.run()
+        }
+        print("waiting up to \(Int(wait)) s for one finger circling on the trackpad")
+        let deadline = Date().addingTimeInterval(wait)
+        while Date() < deadline {
+            lock.lock(); let ready = moving > 30; lock.unlock()
+            if ready { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        guard Date() < deadline else { print("no finger, nothing played"); return 1 }
+        let stream = TextureStream.shared
+        let words = ["один", "два", "три", "четыре", "пять", "шесть"]
+        for (i, stage) in stages.enumerated() {
+            say(words[i])
+            Thread.sleep(forTimeInterval: 0.9)
+            stream.recipe = stage.recipe
+            let end = CACurrentMediaTime() + 3
+            let level = stage.intensity
+            stream.source = { now in now < end ? (90, level) : nil }
+            stream.poke()
+            Thread.sleep(forTimeInterval: 3.0 + stream.idleAfter + 0.2)
+            print("\(i + 1). \(stage.name)")
+        }
+        say("всё")
+        let s = stream.stats
+        print("grain frames \(s.grainFrames), grains \(s.grains), failed \(s.failed)")
+        Thread.sleep(forTimeInterval: 0.8)
+        return 0
+    }
+
+
+    /// Is the force per finger, or one total shared out? Gas and brake on two thumbs need the first.
+    static func twoFingerProbe(_ args: [String]) -> Int32 {
+        let wait = Double(args.first ?? "") ?? 1800
+        let out = args.dropFirst().first ?? "two-fingers.csv"
+        let lock = NSLock()
+        var rows = ["t,id,x,y,force,size,fingers"]
+        var pairs: [(t: Double, a: Float, b: Float, sa: Float, sb: Float)] = []
+        var started = -1.0, twoFrames = 0
+        let t0 = CACurrentMediaTime()
+        TouchMonitor.shared.onFrame.append { fingers, now in
+            lock.lock(); defer { lock.unlock() }
+            if started < 0 {
+                // Two thumbs far apart (a two-finger scroll keeps them side by side).
+                // Both in the lower part and away from the edges (a palm on the edge set it off once).
+                let inside = fingers.allSatisfy { $0.y < 0.6 && $0.y > 0.02 && $0.x > 0.03 && $0.x < 0.97 }
+                let apart = fingers.count == 2 && inside && abs(fingers[0].x - fingers[1].x) > 0.3
+                twoFrames = apart ? twoFrames + 1 : 0
+                if twoFrames > 60 { started = now }
+                return
+            }
+            guard now - started < 25 else { return }
+            for f in fingers {
+                rows.append(String(format: "%.4f,%d,%.3f,%.3f,%.1f,%.3f,%d", now - t0, f.id, f.x, f.y, f.pressure, f.size, fingers.count))
+            }
+            if fingers.count == 2 {
+                let s = fingers.sorted { $0.x < $1.x }
+                pairs.append((now - t0, s[0].pressure, s[1].pressure, s[0].size, s[1].size))
+            }
+        }
+        TouchMonitor.shared.start()
+        print("waiting up to \(Int(wait)) s for two thumbs resting far apart on the lower part of the trackpad")
+        let deadline = Date().addingTimeInterval(wait)
+        while Date() < deadline {
+            lock.lock(); let s = started; lock.unlock()
+            if s >= 0, CACurrentMediaTime() - s > 25.5 { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        TouchMonitor.shared.stop()
+        lock.lock(); defer { lock.unlock() }
+        try? rows.joined(separator: "\n").write(toFile: out, atomically: true, encoding: .utf8)
+        guard pairs.count > 100 else { print("not enough two-finger frames (\(pairs.count))"); return 1 }
+        // Baselines: the quietest tenth of each finger. Then: when one finger rises well above its base
+        // and the other stays put in size, how much does the other's force move?
+        func base(_ v: [Float]) -> Float { let s = v.sorted(); return s[s.count / 10] }
+        let ba = base(pairs.map(\.a)), bb = base(pairs.map(\.b))
+        func leak(_ press: (Float, Float) -> Bool, _ pick: ((a: Float, b: Float)) -> (Float, Float)) -> String {
+            let hit = pairs.filter { press($0.a - ba, $0.b - bb) }
+            guard hit.count > 10 else { return "no such presses" }
+            let rise = hit.map { pick(($0.a - ba, $0.b - bb)) }
+            var pressed: Float = 0, other: Float = 0
+            for r in rise { pressed += r.0; other += r.1 }
+            pressed /= Float(rise.count); other /= Float(rise.count)
+            return String(format: "pressed finger +%.0f, the other +%.0f (%d frames)", pressed, other, hit.count)
+        }
+        print(String(format: "two-finger frames %d, resting force left %.0f, right %.0f", pairs.count, ba, bb))
+        let rightAlone: (Float, Float) -> Bool = { a, b in b > 50 && (a < 25 || b > 3 * a) }
+        let leftAlone: (Float, Float) -> Bool = { a, b in a > 50 && (b < 25 || a > 3 * b) }
+        let bothPressed: (Float, Float) -> Bool = { a, b in a > 50 && b > 50 }
+        let rightFirst: ((a: Float, b: Float)) -> (Float, Float) = { ($0.b, $0.a) }
+        let leftFirst: ((a: Float, b: Float)) -> (Float, Float) = { ($0.a, $0.b) }
+        print("right pressed alone: " + leak(rightAlone, rightFirst))
+        print("left pressed alone:  " + leak(leftAlone, leftFirst))
+        print("both pressed:        " + leak(bothPressed, leftFirst))
+        print("saved \(out)")
+        return 0
+    }
+
 }

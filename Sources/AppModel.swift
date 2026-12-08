@@ -1,8 +1,33 @@
 import AppKit
+import Carbon.HIToolbox
 import ApplicationServices
 import ServiceManagement
 
 /// Settings (saved in UserDefaults) and the wiring between them and the effects.
+/// What "Pointer texture" feels like.
+enum SandGrain: String, CaseIterable, Identifiable {
+    case fine, coarse
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .fine: return tr("Fine", "Мелкое")
+        case .coarse: return tr("Coarse", "Крупное")
+        }
+    }
+    var recipe: TextureStream.Recipe { self == .fine ? .fine : .coarse }
+}
+
+enum TextureStyle: String, CaseIterable, Identifiable {
+    case sand, ribs
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .sand: return tr("Sand", "Песок")
+        case .ribs: return tr("Ribs", "Рябь")
+        }
+    }
+}
+
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
@@ -40,6 +65,16 @@ final class AppModel: ObservableObject {
     @Published var textureOn: Bool { didSet { save(textureOn, "textureOn") } }
     @Published var textureStep: Double { didSet { save(textureStep, "textureStep") } }
     @Published var textureStrength: Double { didSet { save(textureStrength, "textureStrength") } }
+    @Published var textureStyle: TextureStyle { didSet { save(textureStyle.rawValue, "textureStyle") } }
+    @Published var sandDensity: Double { didSet { save(sandDensity, "sandDensity") } }
+    @Published var sandStrength: Double { didSet { save(sandStrength, "sandStrength") } }
+    @Published var sandPressure: Double { didSet { save(sandPressure, "sandPressure") } }
+    @Published var sandGrain: SandGrain { didSet { save(sandGrain.rawValue, "sandGrain") } }
+    @Published var pressOn: Bool { didSet { save(pressOn, "pressOn") } }
+    @Published var pressStrength: Double { didSet { save(pressStrength, "pressStrength") } }
+    @Published var pressSteps: Double { didSet { save(pressSteps, "pressSteps") } }
+    /// Deep-click force learned on the panel (0 = not yet).
+    @Published var deepForce: Double { didSet { save(deepForce, "deepForce") } }
 
     @Published var musicOn: Bool {
         didSet {
@@ -62,6 +97,17 @@ final class AppModel: ObservableObject {
     @Published var speakerSound: SpeakerMode.Sound { didSet { save(speakerSound.rawValue, "speakerSound") } }
     /// The person read the warning once.
     @Published var speakerAcknowledged: Bool { didSet { if persist { defaults.set(speakerAcknowledged, forKey: "speakerAcknowledged") } } }
+
+    /// Game zones: the feature is on. The zones act only while a remembered game is in front
+    /// (⌃⌥G in a game adds or removes it), never right after launch in another app.
+    @Published var zonesOn: Bool { didSet { save(zonesOn, "zonesOn") } }
+    @Published var zoneSet: ZoneSet {
+        didSet { if persist, let d = try? JSONEncoder().encode(zoneSet) { defaults.set(d, forKey: "zoneSet") }; apply() }
+    }
+    @Published var zoneApps: [ZoneApp] {
+        didSet { if persist, let d = try? JSONEncoder().encode(zoneApps) { defaults.set(d, forKey: "zoneApps") }; apply() }
+    }
+    @Published private(set) var zonesActive = false
 
     @Published var hasSeenWelcome: Bool { didSet { if persist { defaults.set(hasSeenWelcome, forKey: "hasSeenWelcome") } } }
     @Published var checkUpdates: Bool { didSet { if persist { defaults.set(checkUpdates, forKey: "checkUpdates") }; if checkUpdates && started { updater.checkIfDue() } } }
@@ -94,6 +140,15 @@ final class AppModel: ObservableObject {
         textureOn = bool("textureOn", false)
         textureStep = double("textureStep", 28)
         textureStrength = double("textureStrength", 0.6)
+        textureStyle = TextureStyle(rawValue: stored.string(forKey: "textureStyle") ?? "") ?? .sand
+        sandDensity = double("sandDensity", 1.5)
+        sandStrength = double("sandStrength", 0.8)
+        sandPressure = double("sandPressure", 0.5)
+        sandGrain = SandGrain(rawValue: stored.string(forKey: "sandGrain") ?? "") ?? .fine
+        pressOn = bool("pressOn", false)
+        pressStrength = double("pressStrength", 1.0)
+        pressSteps = double("pressSteps", 2)
+        deepForce = double("deepForce", 0)
         musicOn = bool("musicOn", false)
         musicStrength = double("musicStrength", 1.0)
         musicSensitivity = double("musicSensitivity", 0.5)
@@ -104,9 +159,45 @@ final class AppModel: ObservableObject {
         speakerVolume = min(0.8, double("speakerVolume", 0.5))
         speakerSound = SpeakerMode.Sound(rawValue: stored.string(forKey: "speakerSound") ?? "") ?? .melody
         speakerAcknowledged = bool("speakerAcknowledged", false)
+        zonesOn = bool("zonesOn", false)
+        zoneSet = stored.data(forKey: "zoneSet").flatMap { try? JSONDecoder().decode(ZoneSet.self, from: $0) } ?? .standard
+        zoneApps = stored.data(forKey: "zoneApps").flatMap { try? JSONDecoder().decode([ZoneApp].self, from: $0) } ?? []
         hasSeenWelcome = bool("hasSeenWelcome", false)
         checkUpdates = bool("checkUpdates", true)
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    /// Zones on exactly while a remembered game is in front.
+    func refreshZones() {
+        let front = NSWorkspace.shared.frontmostApplication.map(ZoneApp.of)
+        let want = enabled && zonesOn && (front.map { f in zoneApps.contains { $0.id == f.id } } ?? false)
+        setZonesActive(want)
+    }
+
+    private func setZonesActive(_ on: Bool) {
+        if zonesActive != on { zonesActive = on }
+        guard on != GameZones.shared.isActive else { return }
+        GameZones.shared.setActive(on)
+        input.pressure.enabled = enabled && pressOn && PressureEffect.forceSupported && !on
+        if on && zoneSet.holdsPointer { PointerHold.shared.start() } else { PointerHold.shared.stop() }
+        TextureStream.shared.recipe = on ? .fine : sandGrain.recipe
+        HapticEngine.shared.gameMode = on
+    }
+
+    /// ⌃⌥G: add the app in front to the zone games, or take it off.
+    func toggleZonesHere() {
+        guard enabled, zonesOn, let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+        let ref = ZoneApp.of(app)
+        if zoneApps.contains(where: { $0.id == ref.id }) {
+            zoneApps.removeAll { $0.id == ref.id }
+            Log.write("zones: forgot \(ref.name)")
+        } else {
+            zoneApps.append(ref)
+            Log.write("zones: remembered \(ref.name) (\(ref.id))")
+        }
+        refreshZones()
+        HapticEngine.shared.playNow(zonesActive ? .thump : .tick, strength: 1)
     }
 
     private func save(_ value: Any, _ key: String) {
@@ -123,7 +214,7 @@ final class AppModel: ObservableObject {
         zoomOn = true; zoomStrength = 0.9
         swipeOn = true; swipeStrength = 1.0
         edgesOn = true; edgesStrength = 1.0
-        hoverOn = false; textureOn = false
+        hoverOn = false; textureOn = false; pressOn = false; zonesOn = false
         musicOn = true; musicStrength = 1.0; musicSensitivity = 0.5; musicMode = .rhythm; musicOffset = 0
         checkUpdates = true; launchAtLogin = true
         accessibilityGranted = true
@@ -146,9 +237,21 @@ final class AppModel: ObservableObject {
         input.edges.strength = edgesStrength
         input.hover.enabled = hoverOn
         input.hover.strength = hoverStrength
-        input.texture.enabled = textureOn
+        input.texture.enabled = textureOn && textureStyle == .ribs
         input.texture.step = textureStep
         input.texture.strength = textureStrength
+        // The sand needs the motor to itself; the speaker experiment has its own stream.
+        input.sand.enabled = enabled && textureOn && textureStyle == .sand && !speakerOn
+        input.sand.strength = sandStrength
+        input.sand.density = sandDensity
+        input.sand.pressureCoupling = sandPressure
+        TextureStream.shared.recipe = zonesActive ? .fine : sandGrain.recipe
+        input.pressure.enabled = enabled && pressOn && PressureEffect.forceSupported && !zonesActive
+        GameZones.shared.set = zoneSet
+        GameZones.shared.calibrate(click: input.pressure.clickThreshold, deep: input.pressure.deepThreshold)
+        if started { refreshZones() }
+        input.pressure.strength = pressStrength
+        input.pressure.steps = Int(pressSteps.rounded())
 
         gestures.zoomEnabled = zoomOn
         gestures.zoomStrength = zoomStrength
@@ -167,16 +270,75 @@ final class AppModel: ObservableObject {
         if enabled && speakerOn { speaker.start() } else { speaker.stop() }
     }
 
+    /// Sand stream counters for the stats line, empty until it has run once.
+    private var sandCounters: String {
+        let t = TextureStream.shared.stats
+        guard t.sessions > 0 else { return "" }
+        let usual = input.sand.usualPointingForce
+        return " | sand: runs \(t.sessions), grains \(t.grains) in \(t.grainFrames) frames, pulses via sand \(t.pulses), failed \(t.failed), late \(t.late), usual force \(Int(usual))\(t.limited > 0 ? ", thinned by the motor limit \(t.limited) hops" : "")"
+    }
+
+    /// Press travel counters for the stats line.
+    private var zoneCounters: String {
+        guard zonesOn else { return "" }
+        let c = GameZones.shared.counters
+        return " | zones: \(zoneApps.count) games, on \(c.activations)×, key events \(c.keyEvents), clicks \(c.buttonEvents), mouse moves \(c.moves), pointer events held \(PointerHold.shared.dropped)"
+    }
+
+    private var pressCounters: String {
+        let p = input.pressure
+        guard PressureEffect.forceSupported else { return "" }
+        let deep = p.deepThreshold.map { "\(Int($0))" } ?? "not calibrated"
+        return " | press: click at \(Int(p.clickThreshold)) from \(p.clickSamples) clicks, deep \(deep), steps \(p.stepsPlayed), deep thuds \(p.deepPlayed)"
+    }
+
     func start() {
         guard !started else { return }
         started = true
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        Log.write("app: Thrum \(version) start, haptics \(MT.hapticsAvailable ? "ok" : "MISSING"), touch \(MT.touchAvailable ? "ok" : "MISSING")")
+        Log.write("app: Thrum \(version) start, haptics \(MT.hapticsAvailable ? "ok" : "MISSING"), touch \(MT.touchAvailable ? "ok" : "MISSING"), accessibility \(AXIsProcessTrusted() ? "granted" : "NOT granted")")
         apply()
         HapticEngine.shared.start()
         let gestures = self.gestures
         TouchMonitor.shared.onFrame.append { fingers, now in
             gestures.process(fingers, now: now, surface: TouchMonitor.shared.surfaceMM)
+        }
+        let sand = input.sand
+        TouchMonitor.shared.onFrame.append { fingers, now in
+            sand.fingerFrame(fingers, at: now, surface: TouchMonitor.shared.surfaceMM)
+        }
+        sand.onStart = { TextureStream.shared.poke() }
+        let pressure = input.pressure
+        pressure.restoreDeep(Float(deepForce))
+        pressure.onDeepLearned = { [weak self] value in
+            DispatchQueue.main.async {
+                self?.deepForce = Double(value)
+                Log.write("press: deep click learned at force \(Int(value)) (click \(Int(pressure.clickThreshold)))")
+            }
+        }
+        TouchMonitor.shared.onFrame.append { fingers, now in
+            pressure.process(fingers, at: now, surface: TouchMonitor.shared.surfaceMM)
+        }
+        let zones = GameZones.shared
+        TouchMonitor.shared.onFrame.append { fingers, now in
+            zones.process(fingers, at: now, surface: TouchMonitor.shared.surfaceMM)
+        }
+        zones.onHum = { TextureStream.shared.poke() }
+        TextureStream.shared.source = { now in
+            if zones.isActive { return zones.hum(at: now) }
+            return sand.rate(at: now, scrolling: InputActivity.shared.scrolling(at: now))
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] _ in self?.refreshZones() }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { _ in
+            GameZones.shared.setActive(false)
+            PointerHold.shared.stop()
+        }
+        let hotkey: (NSEvent) -> Bool = { e in
+            e.keyCode == UInt16(kVK_ANSI_G) && e.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.control, .option]
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            if hotkey(e) { DispatchQueue.main.async { self?.toggleZonesHere() } }
         }
         TouchMonitor.shared.start()
         input.start()
@@ -213,7 +375,7 @@ final class AppModel: ObservableObject {
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             guard let self else { return }
             let s = HapticEngine.shared.stats
-            let line = "stats: sent \(s.sent), no finger \(s.droppedNoTouch), busy \(s.droppedBusy), failed \(s.failed) \(s.lastError) | \(self.effectCounters) | touch frames \(TouchMonitor.shared.frames), events \(self.input.events)\(self.speaker.running ? ", speaker frames \(self.speaker.framesSent)" : "")"
+            let line = "stats: sent \(s.sent), no finger \(s.droppedNoTouch), busy \(s.droppedBusy), failed \(s.failed) \(s.lastError) | \(self.effectCounters) | touch frames \(TouchMonitor.shared.frames), events \(self.input.events)\(self.speaker.running ? ", speaker frames \(self.speaker.framesSent)" : "")\(self.sandCounters)\(self.pressCounters)\(self.zoneCounters)"
             if line != lastLogged { lastLogged = line; Log.write(line) }
         }
     }

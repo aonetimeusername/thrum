@@ -24,6 +24,11 @@ final class InputActivity {
         lock.lock(); scroll[scrollIndex % 3] = time; scrollIndex += 1; lock.unlock()
     }
 
+    func scrolling(at now: Double, within window: Double = 0.1) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return scroll.allSatisfy { now - $0 < window }
+    }
+
     func busy(at now: Double, within window: Double = 0.1) -> Bool {
         lock.lock(); defer { lock.unlock() }
         return pointer.allSatisfy { now - $0 < window } || scroll.allSatisfy { now - $0 < window }
@@ -415,13 +420,16 @@ final class InputMonitor {
     let scroll = ScrollEffect()
     let edges = EdgeEffect()
     let texture = TextureEffect()
+    let sand = SandTexture()
+    let pressure = PressureEffect()
     let hover = HoverEffect()
     private var monitors: [Any] = []
     private(set) var events = 0
 
     func start() {
         guard monitors.isEmpty else { return }
-        let mask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
+        let mask: NSEvent.EventTypeMask = [.scrollWheel, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
+                                           .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .pressure]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] in self?.dispatch($0) }) {
             monitors.append(global)
         }
@@ -437,14 +445,30 @@ final class InputMonitor {
 
     private func dispatch(_ event: NSEvent) {
         events += 1
-        if event.type == .scrollWheel {
+        switch event.type {
+        case .scrollWheel:
             scroll.handle(event)
             return
+        case .leftMouseDown:
+            let now = CACurrentMediaTime()
+            sand.buttonChanged(at: now)
+            pressure.noteClick(at: now)
+            return
+        case .leftMouseUp, .rightMouseDown, .rightMouseUp:
+            sand.buttonChanged(at: CACurrentMediaTime())
+            return
+        case .pressure:
+            // Only over Thrum's own windows: macOS sends stages to the app under the pointer.
+            pressure.noteStage(event.stage, at: CACurrentMediaTime())
+            return
+        default:
+            break
         }
         InputActivity.shared.pointerMoved()
         let p = NSEvent.mouseLocation
         edges.cursorMoved(p)
         texture.moved(dx: Double(event.deltaX), dy: Double(event.deltaY))
+        sand.pointerMoved(dx: Double(event.deltaX), dy: Double(event.deltaY), location: p, at: CACurrentMediaTime())
         if hover.enabled {
             let top = NSScreen.screens.first?.frame.maxY ?? 0
             hover.moved(to: CGPoint(x: p.x, y: top - p.y))

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0 (8 December 2026)
+
+- Sand under your finger: the pointer texture now has fine sand, coarse sand and ripples. Grains come faster as you move faster and get coarser when you press harder than usual. A light touch keeps the normal grain. After ten minutes of sand within half an hour the grains come half as often, to spare the motor. Off by default.
+- Press travel: on a slow press you feel light steps on the way to the click, and on to the deep click once Thrum has learned where it is (press through to the second click on the panel two or three times). Quick ordinary clicks stay as they are. It's only feel: macOS does nothing different. Off by default.
+- Game zones: the trackpad as a controller. Gas and brake by how hard you press, steering by sliding (with a click at straight ahead and a knock at full lock), a camera that moves like a mouse or a stick, keys and clicks. Sets for racing, shooters, action games and platformers, and an editor that shows your fingers and their force live. ⌃⌥G in a game turns the zones on there. Needs Accessibility.
+- Thrum's own effects stay quiet while the zones are on.
+
 ## 1.0.3 (8 December 2026)
 
 - The ticks really stop at the end of a page now, in chat apps, Chrome and apps built on Electron too. Thrum reads where the content under the pointer ends before the first tick, so pushing at a page that is already at its end is quiet from the start, with one knock. In 1.0.1 and 1.0.2 it only watched whether the page moved, and those apps report that late: a flick was over before Thrum could decide, and the ticks went on.
