@@ -42,6 +42,8 @@ final class ScrollEffect {
     private(set) var ticks = 0, silenced = 0, endKnocks = 0
     private var accumulated = 0.0
     private var knockedThisGesture = false
+    private var gestureTicks = 0, gestureQuiet = 0
+    private var lastNoted = 0.0
 
     init() {
         probe.onStuck = { [weak self] in
@@ -60,7 +62,10 @@ final class ScrollEffect {
         if event.phase.contains(.began) || event.phase.contains(.mayBegin) {
             accumulated = 0
             knockedThisGesture = false
-            if stopAtEnd && event.phase.contains(.began) { probe.began(at: point) }
+            if stopAtEnd && event.phase.contains(.began) {
+                noteGesture()
+                probe.began(at: point)
+            }
         }
         if stopAtEnd && fingers {
             probe.scrolled(dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), at: point)
@@ -70,10 +75,23 @@ final class ScrollEffect {
         accumulated = accumulated.truncatingRemainder(dividingBy: step)
         if stopAtEnd && probe.current == .stuck {
             silenced += 1
+            gestureQuiet += 1
             return
         }
         ticks += 1
+        gestureTicks += 1
         HapticEngine.shared.play(.tick, strength: momentum ? strength * 0.7 : strength)
+    }
+
+    /// Long gestures go to the log with what the page-end check made of them, so a report like
+    /// "it keeps ticking at the end" can be traced to an app. At most one line every 3 seconds.
+    private func noteGesture() {
+        let notes = probe.takeGestureNotes()
+        defer { gestureTicks = 0; gestureQuiet = 0 }
+        let now = CACurrentMediaTime()
+        guard gestureTicks + gestureQuiet >= 20, now - lastNoted >= 3 else { return }
+        lastNoted = now
+        Log.write("scroll gesture: ticks \(gestureTicks), quiet \(gestureQuiet) | \(notes)")
     }
 
     /// The page stopped following the fingers: one knock per push, like hitting a wall.

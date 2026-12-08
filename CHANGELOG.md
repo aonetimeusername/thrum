@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3 (8 December 2026)
+
+- Scrolling down in a chat that already sits at its bottom (Claude and other chat apps) ticked on forever, because Thrum only went quiet on pages it had seen move first. Now it stops there too, about a second after you start pushing, and knocks once. Over a canvas or a big editor pane it keeps ticking as before.
+- Long scroll gestures leave one line in ~/Library/Logs/Thrum.log saying which app was under the pointer and what the page-end check decided, so "it keeps ticking" can be traced.
+
 ## 1.0.2 (8 December 2026)
 
 - Back to the 1.0 look: the panel under the menu bar icon and the welcome window in light and dark, as before. The black windows from 1.0.1 are gone.

@@ -1,3 +1,4 @@
+import AppKit
 import ApplicationServices
 import QuartzCore
 
@@ -10,8 +11,10 @@ import QuartzCore
 /// compares how far they moved with how far the fingers scrolled. Without Accessibility access the
 /// state stays `unknown` and scrolling ticks as before.
 ///
-/// "Stuck" only counts in a scroll area that Thrum has already seen move: some things under the
-/// pointer (a canvas, a split pane, a virtualised editor) take scrolling without their elements
+/// A scroll area Thrum has already seen move is judged quickly once it stops. One that hasn't moved
+/// at all yet (a chat that sits at its bottom, a page already at its end) is judged after a longer
+/// wait, and only if what is under the pointer is ordinary page content (text, images, links, small
+/// blocks): a canvas, a big pane or a virtualised editor can take scrolling without their elements
 /// moving, and those must keep ticking rather than go quiet.
 final class ScrollMotionProbe {
     enum State { case unknown, moving, stuck }
@@ -37,6 +40,7 @@ final class ScrollMotionProbe {
         var same: (AnyObject, AnyObject) -> Bool
         /// The scroll area an element belongs to (its nearest AXScrollArea), else its window.
         var area: (AnyObject) -> AnyObject?
+        var role: (AnyObject) -> String?
     }
     var reader: Reader!
 
@@ -52,6 +56,11 @@ final class ScrollMotionProbe {
     private struct Area { let object: AnyObject; var maxStale = 0.0; var moves = 0 }
     private var areas: [Area] = []
     private var stillSince: Double?               // first look that saw no movement since the last move
+    private var windowHeight: Double?             // of the window the anchors are in
+
+    /// What happened during the current gesture, for the log (lock).
+    private struct GestureNotes { var place = ""; var moving = 0, stuck = 0, unknown = 0, lost = 0 }
+    private var notes = GestureNotes()
 
     /// Moving content must cover at least this share of the scroll; a rubber band covers far less.
     static let followShare = 0.4
@@ -84,7 +93,8 @@ final class ScrollMotionProbe {
                 }
                 guard let w = Self.attribute(element as! AXUIElement, kAXWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() else { return nil }
                 return w
-            })
+            },
+            role: { Self.attribute($0 as! AXUIElement, kAXRoleAttribute) as? String })
     }
 
     var current: State {
@@ -117,9 +127,15 @@ final class ScrollMotionProbe {
             case .verdict(let verdict):
                 pending = .zero
                 state = verdict
+                switch verdict {
+                case .moving: notes.moving += 1
+                case .stuck: notes.stuck += 1
+                case .unknown: notes.unknown += 1
+                }
             case .lost:
                 anchors = []
                 state = .unknown
+                notes.lost += 1
             }
             lock.unlock()
             if case .verdict(.stuck) = outcome { onStuck?() }
@@ -138,11 +154,34 @@ final class ScrollMotionProbe {
         lock.unlock()
         queue.async { [self] in
             let outcome = restart(at: point)
+            let place = describe()
             lock.lock()
             busy = false
-            if case .lost = outcome { state = .unknown }
+            if case .lost = outcome { state = .unknown; notes.lost += 1 }
+            notes.place = place
             lock.unlock()
         }
+    }
+
+    /// One line about the gesture that just ended (app, what was under the pointer, verdicts),
+    /// and a fresh start for the next one.
+    func takeGestureNotes() -> String {
+        lock.lock(); defer { lock.unlock() }
+        let n = notes
+        notes = GestureNotes()
+        return "\(n.place.isEmpty ? "?" : n.place) | verdicts moving \(n.moving), stuck \(n.stuck), unknown \(n.unknown), lost \(n.lost)"
+    }
+
+    /// The app under the pointer and the anchors (probe queue).
+    private func describe() -> String {
+        var app = "?"
+        if let first = anchors.first?.element, CFGetTypeID(first) == AXUIElementGetTypeID() {
+            var pid: pid_t = 0
+            if AXUIElementGetPid(first as! AXUIElement, &pid) == .success {
+                app = NSRunningApplication(processIdentifier: pid)?.localizedName ?? "pid \(pid)"
+            }
+        }
+        return "\(app): \(anchorSummary)\(areaIndex != nil ? " seen moving" : "")"
     }
 
     enum Outcome { case wait, anchored, verdict(State), lost }
@@ -189,13 +228,11 @@ final class ScrollMotionProbe {
     var anchorSummary: String {
         anchors.map { anchor -> String in
             let element = anchor.element
-            let role = CFGetTypeID(element) == AXUIElementGetTypeID()
-                ? (Self.attribute(element as! AXUIElement, kAXRoleAttribute) as? String ?? "?") : "fake"
+            let role = reader.role(element) ?? "?"
             let f = reader.frame(element) ?? .zero
             return "\(role) \(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height))"
         }.joined(separator: " | ") + (currentArea.map { area -> String in
-            let role = CFGetTypeID(area) == AXUIElementGetTypeID() ? (Self.attribute(area as! AXUIElement, kAXRoleAttribute) as? String ?? "?") : "fake"
-            return "  [area \(role)]"
+            return "  [area \(reader.role(area) ?? "?")]"
         } ?? "  [no area]")
     }
 
@@ -237,7 +274,26 @@ final class ScrollMotionProbe {
         // The still stretch ended in a verdict, not in a late move: it says nothing about lag.
         freshAnchors = true
         stillSince = nil
-        return .verdict(areaIndex != nil ? .stuck : .unknown)
+        return .verdict(areaIndex != nil || anchorsAreContent ? .stuck : .unknown)
+    }
+
+    /// Roles of ordinary page content: if these stand still while the fingers push, the page has
+    /// nowhere to go.
+    static let contentRoles: Set<String> = [
+        "AXStaticText", "AXImage", "AXLink", "AXHeading", "AXButton", "AXCell", "AXRow",
+        "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField",
+        "AXDisclosureTriangle", "AXListMarker",
+    ]
+
+    /// Is something under the pointer plain content (or a small block of it) rather than a canvas
+    /// or a pane that could scroll its insides without moving?
+    private var anchorsAreContent: Bool {
+        anchors.contains { anchor in
+            guard let role = reader.role(anchor.element) else { return false }
+            if Self.contentRoles.contains(role) { return true }
+            guard role == "AXGroup", let height = windowHeight, let frame = reader.frame(anchor.element) else { return false }
+            return frame.height <= height * 0.4
+        }
     }
 
     /// The element under the pointer and one a third of the window further in.
@@ -245,6 +301,7 @@ final class ScrollMotionProbe {
         guard let first = reader.element(point) else { return [] }
         var result: [Anchor] = []
         let windowFrame = reader.window(first).flatMap { reader.frame($0) }
+        windowHeight = windowFrame.map { Double($0.height) }
         for p in [point, secondPoint(from: point, in: windowFrame)] {
             guard let element = reader.element(p), let frame = reader.frame(element) else { continue }
             // A container as large as the window doesn't move with the page: it tells nothing.

@@ -166,7 +166,10 @@ enum SelfTest {
 
     /// The page-end check on fake page elements.
     private static func scrollEnd() {
-        final class Fake { var frame: CGRect; var area: Fake?; init(_ f: CGRect, area: Fake? = nil) { frame = f; self.area = area } }
+        final class Fake {
+            var frame: CGRect; var area: Fake?; var role: String
+            init(_ f: CGRect, area: Fake? = nil, role: String = "AXStaticText") { frame = f; self.area = area; self.role = role }
+        }
         func probe(window: CGRect, _ elements: [Fake], header: Fake? = nil) -> ScrollMotionProbe {
             let p = ScrollMotionProbe()
             let windowObject = Fake(window)
@@ -178,11 +181,12 @@ enum SelfTest {
                 frame: { ($0 as? Fake)?.frame },
                 window: { _ in windowObject },
                 same: { $0 === $1 },
-                area: { ($0 as? Fake)?.area ?? windowObject })
+                area: { ($0 as? Fake)?.area ?? windowObject },
+                role: { ($0 as? Fake)?.role })
             return p
         }
-        func page(x: Double = 0, area: Fake? = nil) -> [Fake] {
-            (0..<40).map { Fake(CGRect(x: x, y: Double($0) * 60, width: 800, height: 60), area: area) }
+        func page(x: Double = 0, area: Fake? = nil, role: String = "AXStaticText") -> [Fake] {
+            (0..<40).map { Fake(CGRect(x: x, y: Double($0) * 60, width: 800, height: 60), area: area, role: role) }
         }
         func shift(_ items: [Fake], by dy: Double) { for e in items { e.frame.origin.y += dy } }
         func verdict(_ o: ScrollMotionProbe.Outcome) -> ScrollMotionProbe.State? { if case .verdict(let v) = o { return v } else { return nil } }
@@ -216,11 +220,33 @@ enum SelfTest {
         outcome = look(p, -120, after: 1.0)
         check("rubber-band stretch at the end counts as stuck", verdict(outcome) == .stuck)
 
+        // Already at the end when the push starts (a chat sitting at its bottom): nothing ever moves.
         items = page()
         p = probe(window: window, items)
         _ = look(p, 0)
-        outcome = look(p, -120, after: 1.0)                       // never seen moving: a canvas, a static pane
-        check("still content that never moved keeps ticking", verdict(outcome) == .unknown)
+        var waited = 0.0
+        var since = 0.0
+        outcome = .wait
+        while isWait(outcome) && waited < 2 { since -= 24; waited += 0.06; outcome = look(p, since) }
+        check("a page already at its end goes quiet within a second", verdict(outcome) == .stuck && waited <= 0.9,
+              String(format: "%@ after %.2f s", "\(outcome)", waited))
+
+        // A canvas or a big pane can scroll its insides without its element moving: keep ticking.
+        let canvas = Fake(CGRect(x: 0, y: 100, width: 800, height: 500), role: "AXGroup")
+        p = probe(window: window, [canvas])
+        _ = look(p, 0)
+        outcome = look(p, -120, after: 1.0)
+        check("a canvas that never moved keeps ticking", verdict(outcome) == .unknown)
+        let editor = Fake(CGRect(x: 0, y: 100, width: 800, height: 300), role: "AXTextArea")
+        p = probe(window: window, [editor])
+        _ = look(p, 0)
+        outcome = look(p, -120, after: 1.0)
+        check("a text area that never moved keeps ticking", verdict(outcome) == .unknown)
+        let block = Fake(CGRect(x: 0, y: 250, width: 800, height: 120), role: "AXGroup")
+        p = probe(window: window, [block])
+        _ = look(p, 0)
+        outcome = look(p, -120, after: 1.0)
+        check("a small block of page content that never moved goes quiet", verdict(outcome) == .stuck)
 
         items = page()
         let header = Fake(CGRect(x: 0, y: 250, width: 800, height: 100))   // pinned under the pointer
@@ -235,7 +261,7 @@ enum SelfTest {
         p = probe(window: window, items)
         _ = look(p, 0)
         var verdicts: [ScrollMotionProbe.State] = []
-        var since = 0.0
+        since = 0
         for step in 1...24 {
             since -= 24
             if step % 6 == 0 { shift(items, by: since) }          // the batch arrives
@@ -250,7 +276,7 @@ enum SelfTest {
         p = probe(window: window, items)
         _ = look(p, 0)
         for _ in 0..<12 { shift(items, by: -24); _ = look(p, -24) }
-        var waited = 0.0
+        waited = 0
         since = 0
         outcome = .wait
         while isWait(outcome) && waited < 2 { since -= 24; waited += 0.06; outcome = look(p, since) }
@@ -271,14 +297,16 @@ enum SelfTest {
         let pageB = page(x: 900, area: areaB)
         p = probe(window: window, pageA + pageB)
         _ = look(p, 0)
-        shift(pageA, by: -40)
-        _ = look(p, -40)
-        _ = look(p, -120, after: 1.0)                             // A: stuck
+        for _ in 0..<4 { shift(pageA, by: -24); _ = look(p, -24) }   // A follows at once...
+        since = 0
+        outcome = .wait
+        while isWait(outcome) { since -= 24; outcome = look(p, since) }
+        check("first page is stuck at its end", verdict(outcome) == .stuck)
         let other = CGPoint(x: 1300, y: 300)
         t += 0.5
         _ = p.restart(at: other, now: t)
-        outcome = look(p, -120, at: other, after: 1.0)
-        check("stuck on one page doesn't silence another", verdict(outcome) == .unknown)
+        outcome = look(p, -60, at: other, after: 0.3)
+        check("another page isn't judged as fast as the first one", isWait(outcome))
         shift(pageB, by: -40)
         outcome = look(p, -40, at: other)
         check("a new gesture over another page starts afresh", verdict(outcome) == .moving)

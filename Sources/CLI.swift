@@ -20,7 +20,8 @@ enum CLI {
       --speaker-tune                  experimental: a known tune twice (8 ms frames, then frames locked to
                                       the note's period); starts when four fingers rest on the trackpad
       --scroll-probe [x y]            page-end check at a point (global, top-left), nothing scrolls:
-                                      a page never seen moving must answer "unknown", not "stuck"
+                                      over text or images that stand still "stuck" (already at the end),
+                                      over a canvas or a big pane "unknown" (keeps ticking)
       --scroll-probe real [x y]       posts real 40 pt scrolls there (THRUM_SCROLLS, default 2) and
                                       scrolls back: mid-page "moving", past the end "stuck".
                                       THRUM_SCROLL_STYLE=trackpad: a finger-like glide down, then up
@@ -317,7 +318,7 @@ enum CLI {
         usleep(900_000)       // longer than the stuck window of an area never seen moving
         let second = probe.look(scrolled: down, at: point)
         print("after a pretend 40 pt scroll: \(second)")
-        if case .verdict(.unknown) = second { return 0 }
+        if case .verdict = second { return 0 }
         return 1
     }
 
