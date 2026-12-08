@@ -373,6 +373,72 @@ enum SelfTest {
         outcome = look(p, -40, at: other)
         check("a new gesture over another page starts afresh", verdict(outcome) == .moving)
 
+        // A rubber band that lets go between two pushes at the end is still the same push.
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        for _ in 0..<4 { shift(items, by: -24); _ = look(p, -24) }   // follows at once
+        var stretch = 0.0
+        since = 0
+        outcome = .wait
+        while isWait(outcome) { since -= 24; shift(items, by: -3); stretch += 3; outcome = look(p, since) }
+        shift(items, by: stretch)                                 // fingers off: it snaps back
+        t += 0.4
+        let afterBand = p.restart(at: pointer, now: t)
+        check("a rubber band letting go between pushes keeps the end",
+              verdict(outcome) == .stuck && { if case .kept = afterBand { return true } else { return false } }(), "\(afterBand)")
+
+        // The way ScrollEffect drives it (began, scrolled, current), on a page whose positions arrive
+        // 0.36 s late, as in Chrome and Electron apps.
+        do {
+            let chat = page()
+            let other = page(x: 900, area: Fake(window))
+            let p = probe(window: window, chat + other)
+            p.assumeTrusted = true
+            let stops = NSLock()
+            var stopCount = 0
+            p.onStuck = { stops.lock(); stopCount += 1; stops.unlock() }
+            func stopsSoFar() -> Int { stops.lock(); defer { stops.unlock() }; return stopCount }
+            var now = 500.0
+            var real = 0.0, shown = 0.0, nextBatch = now + 0.36
+            func sync() { while now >= nextBatch { shift(chat, by: real - shown); shown = real; nextBatch += 0.36 } }
+            /// The fingers move `dy` every 10 ms for `seconds`; the page follows only if `follow`.
+            func push(_ dy: Double, seconds: Double, follow: Bool, at point: CGPoint = pointer) {
+                for _ in 0..<Int((seconds * 100).rounded()) {
+                    now += 0.01
+                    if follow { real += dy }
+                    sync()
+                    p.scrolled(dx: 0, dy: dy, at: point, now: now)
+                    p.settle()
+                }
+            }
+            p.began(at: pointer, now: now); p.settle()
+            push(-4, seconds: 1.6, follow: false)                 // a chat already at its bottom
+            check("through the app: pushing at the bottom goes quiet", p.current == .stuck, "\(p.current)")
+            now += 0.5; sync()
+            p.began(at: pointer, now: now); p.settle()
+            check("through the app: pushing again stays quiet", p.current == .stuck, "\(p.current)")
+            let stopsBefore = stopsSoFar()
+            nextBatch = now + 0.36                                // first batch 0.36 s after the turn
+            push(4, seconds: 0.05, follow: true)                  // back up: 20 pt
+            let afterTurn = p.current
+            push(4, seconds: 0.25, follow: true)                  // the batch is still on its way
+            let stopsBeforeBatch = stopsSoFar() - stopsBefore
+            push(4, seconds: 0.3, follow: true)
+            check("through the app: scrolling back up from the bottom ticks at once", afterTurn != .stuck, "\(afterTurn)")
+            check("through the app: no false stop while the positions are late", stopsBeforeBatch == 0, "\(stopsBeforeBatch) stops")
+            check("through the app: and it reads as moving once they arrive", p.current == .moving, "\(p.current)")
+
+            push(-4, seconds: 0.4, follow: true)                  // down to the bottom again...
+            push(-4, seconds: 1.2, follow: false)                 // ...and on against it
+            let stuckAgain = p.current
+            now += 0.5
+            let elsewhere = CGPoint(x: 1300, y: 300)
+            p.began(at: elsewhere, now: now); p.settle()
+            check("through the app: the end of one page doesn't mute a scroll on another",
+                  stuckAgain == .stuck && p.current != .stuck, "\(stuckAgain) → \(p.current)")
+        }
+
         let wall = Fake(window)
         p = probe(window: window, [wall])
         outcome = look(p, 0)

@@ -31,6 +31,14 @@ final class ScrollMotionProbe {
     private var pending = CGVector.zero          // scrolled since the anchors were taken (lock)
     private var trusted = false
     private var trustCheckedAt = -10.0
+    /// Which way the current push goes, and how far the fingers have come back against it (lock).
+    private var heading: CGVector?
+    private var against = 0.0
+    private var rebase = false                    // the push turned around: fresh anchors next look
+    /// Points scrolled the other way that count as turning around.
+    static let turnAround = 12.0
+    /// For --selftest, which runs without Accessibility access.
+    var assumeTrusted = false
 
     /// How the page is read. The default asks the Accessibility API; tests put fake elements here.
     struct Reader {
@@ -45,7 +53,9 @@ final class ScrollMotionProbe {
     var reader: Reader!
 
     // Probe queue only.
-    private struct Anchor { let element: AnyObject; var origin: CGPoint }
+    /// `rest`: where the anchor stood before a still stretch began. A rubber band stretched at the
+    /// verdict snaps back there when the fingers let go.
+    private struct Anchor { let element: AnyObject; var origin: CGPoint; var rest: CGPoint? = nil }
     private var anchors: [Anchor] = []
     private var anchoredAt = 0.0                  // when the anchors' origins were read
     private var freshAnchors = false              // taken since the last move seen: no gap to measure
@@ -103,21 +113,42 @@ final class ScrollMotionProbe {
         return state
     }
 
-    /// The fingers scrolled by (dx, dy) points with the pointer at `point` (global, top-left origin).
-    func scrolled(dx: Double, dy: Double, at point: CGPoint) {
-        let now = CACurrentMediaTime()
-        if now - trustCheckedAt > 2 { trusted = AXIsProcessTrusted(); trustCheckedAt = now }
-        guard trusted else { return }
+    private func checkTrust(_ now: Double) -> Bool {
+        if assumeTrusted { return true }
+        if !trusted || now - trustCheckedAt > 2 { trusted = AXIsProcessTrusted(); trustCheckedAt = now }
+        return trusted
+    }
+
+    /// The fingers (or the glide after them) scrolled by (dx, dy) points with the pointer at `point`
+    /// (global, top-left origin).
+    func scrolled(dx: Double, dy: Double, at point: CGPoint, now: Double = CACurrentMediaTime()) {
+        guard checkTrust(now) else { return }
         lock.lock()
-        pending.dx += dx
-        pending.dy += dy
+        if let h = heading, case let back = max(0, against - (dx * h.dx + dy * h.dy)), back >= Self.turnAround {
+            // Scrolling back the other way, say up from the end of a page: the end is behind.
+            pending = CGVector(dx: -h.dx * back, dy: -h.dy * back)
+            heading = nil
+            against = 0
+            rebase = true
+            if state == .stuck { state = .unknown }
+        } else {
+            if let h = heading { against = max(0, against - (dx * h.dx + dy * h.dy)) }
+            pending.dx += dx
+            pending.dy += dy
+        }
+        if heading == nil, max(abs(pending.dx), abs(pending.dy)) >= Self.turnAround {
+            heading = abs(pending.dy) >= abs(pending.dx)
+                ? CGVector(dx: 0, dy: pending.dy > 0 ? 1 : -1) : CGVector(dx: pending.dx > 0 ? 1 : -1, dy: 0)
+        }
         if busy || now - lastProbe < Self.interval { lock.unlock(); return }
         busy = true
         lastProbe = now
         let scrolled = pending
+        let fresh = rebase
+        rebase = false
         lock.unlock()
         queue.async { [self] in
-            let outcome = look(scrolled: scrolled, at: point)
+            let outcome = fresh ? restart(at: point, now: now, keep: false) : look(scrolled: scrolled, at: point, now: now)
             lock.lock()
             busy = false
             switch outcome {
@@ -145,32 +176,29 @@ final class ScrollMotionProbe {
 
     /// A new scroll gesture: the pointer may be over another page by now, so new anchors are taken
     /// at once. If they are the same elements and nothing has moved since the last look, it is the
-    /// same push going on (short flicks at the end of a page), and the wait for a verdict carries on
-    /// instead of starting over. The last verdict stays until the new one, so pushing again at the
-    /// end of a page doesn't let a tick slip through.
-    func began(at point: CGPoint) {
-        let now = CACurrentMediaTime()
-        if !trusted || now - trustCheckedAt > 2 { trusted = AXIsProcessTrusted(); trustCheckedAt = now }
-        guard trusted else { return }
+    /// same push going on (short flicks at the end of a page): the verdict stays, so pushing again
+    /// at the end doesn't let a tick slip through, and the wait carries on instead of starting over.
+    /// Anything else starts from "don't know", so the end of one page never mutes another.
+    func began(at point: CGPoint, now: Double = CACurrentMediaTime()) {
+        guard checkTrust(now) else { return }
         lock.lock()
         let before = pending
+        let keep = !rebase
+        rebase = false
         busy = true
         lastProbe = now
         lock.unlock()
         queue.async { [self] in
-            let outcome = restart(at: point)
+            let outcome = restart(at: point, now: now, keep: keep)
             let place = describe()
             lock.lock()
             busy = false
-            switch outcome {
-            case .kept:
-                break
-            case .lost:
+            if case .kept = outcome {} else {
+                if case .lost = outcome { notes.lost += 1 }
                 state = .unknown
-                notes.lost += 1
-                fallthrough
-            default:
-                // A fresh start: what was scrolled before this gesture began doesn't count.
+                heading = nil
+                against = 0
+                // What was scrolled before this gesture began doesn't count.
                 pending.dx -= before.dx
                 pending.dy -= before.dy
             }
@@ -178,6 +206,9 @@ final class ScrollMotionProbe {
             lock.unlock()
         }
     }
+
+    /// Waits for the looks already sent to the probe queue (--selftest).
+    func settle() { queue.sync {} }
 
     /// One line about the gesture that just ended (app, what was under the pointer, verdicts),
     /// and a fresh start for the next one.
@@ -203,23 +234,30 @@ final class ScrollMotionProbe {
     enum Outcome { case wait, anchored, kept, verdict(State), lost }
 
     /// Anchors under the pointer for a new gesture (probe queue; called directly by --selftest).
-    /// `.kept` when they are the ones already held and none has moved: the clock runs on.
-    func restart(at point: CGPoint, now: Double = CACurrentMediaTime()) -> Outcome {
-        let picked = pickAnchors(near: point)
-        if !anchors.isEmpty, picked.count == anchors.count,
-           zip(picked, anchors).allSatisfy({ new, old in
-               reader.same(new.element, old.element)
-                   && abs(new.origin.x - old.origin.x) < 1 && abs(new.origin.y - old.origin.y) < 1
-           }) {
-            // Only time spent pushing counts: between gestures Chromium doesn't refresh positions,
-            // so the pause says nothing about whether the page moves.
-            let pause = max(0, now - lastLookAt)
-            anchoredAt += pause
-            stillSince = stillSince.map { $0 + pause }
-            lastLookAt = now
-            return .kept
+    /// `.kept` when the ones already held are still by the pointer, in the same window, and none
+    /// has moved (or a rubber band let go), unless `keep` is false: the clock runs on.
+    func restart(at point: CGPoint, now: Double = CACurrentMediaTime(), keep: Bool = true) -> Outcome {
+        func close(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 1 && abs(a.y - b.y) < 1 }
+        if keep, let first = anchors.first, let firstFrame = reader.frame(first.element),
+           firstFrame.insetBy(dx: -60, dy: -60).contains(point),
+           let hit = reader.element(point), let w1 = reader.window(hit), let w2 = reader.window(first.element), reader.same(w1, w2) {
+            let frames = anchors.map { reader.frame($0.element) }
+            let unmoved = zip(anchors, frames).allSatisfy { anchor, frame in
+                guard let o = frame?.origin else { return false }
+                return close(o, anchor.origin) || anchor.rest.map { close(o, $0) } == true
+            }
+            if unmoved {
+                for i in anchors.indices { anchors[i].origin = frames[i]!.origin }
+                // Only time spent pushing counts: between gestures Chromium doesn't refresh
+                // positions, so the pause says nothing about whether the page moves.
+                let pause = max(0, now - lastLookAt)
+                anchoredAt += pause
+                stillSince = stillSince.map { $0 + pause }
+                lastLookAt = now
+                return .kept
+            }
         }
-        anchors = picked
+        anchors = pickAnchors(near: point)
         lastLookAt = now
         anchoredAt = now
         freshAnchors = true
@@ -296,7 +334,11 @@ final class ScrollMotionProbe {
             if stillSince == nil { stillSince = now }
             guard now - anchoredAt >= stuckWindow, abs(expected) >= 24 else { return .wait }
         }
-        for i in anchors.indices { if let f = frames[i] { anchors[i].origin = f.origin } }
+        for i in anchors.indices {
+            guard let f = frames[i] else { continue }
+            anchors[i].rest = anyFollowed ? nil : (anchors[i].rest ?? anchors[i].origin)
+            anchors[i].origin = f.origin
+        }
         anchoredAt = now
         if anyFollowed {
             noteMove(at: now)
