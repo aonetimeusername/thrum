@@ -2,7 +2,9 @@
 
 ## 1.0.3 (8 December 2026)
 
-- Scrolling down in a chat that already sits at its bottom (Claude and other chat apps) ticked on forever, because Thrum only went quiet on pages it had seen move first. Now it stops there too, about a second after you start pushing, and knocks once. Over a canvas or a big editor pane it keeps ticking as before.
+- The ticks at the end of a page now stop in Chrome and Electron apps too. 1.0.1 and 1.0.2 looked at the page only while your fingers were down and started the wait over with every flick. Those apps report positions late, so a flick ended before Thrum could decide, and the ticks went on. Now it keeps watching through the glide after a flick and carries the wait from one flick to the next while nothing moves.
+- Scrolling down in a chat that already sits at its bottom (Claude and other chat apps) ticked on forever, because Thrum only went quiet on pages it had seen move first. Now it stops there too, about a second into the push, and knocks once. Over a canvas or a big editor pane it keeps ticking as before.
+- Known limit: while a chat is still writing its reply, the page itself moves, so pushing at its bottom keeps ticking until the reply is done.
 - Long scroll gestures leave one line in ~/Library/Logs/Thrum.log saying which app was under the pointer and what the page-end check decided, so "it keeps ticking" can be traced.
 
 ## 1.0.2 (8 December 2026)

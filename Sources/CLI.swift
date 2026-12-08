@@ -26,6 +26,9 @@ enum CLI {
                                       scrolls back: mid-page "moving", past the end "stuck".
                                       THRUM_SCROLL_STYLE=trackpad: a finger-like glide down, then up
                                       past the top (THRUM_SCROLL_EVENTS × 4 px, default 60)
+                                      THRUM_SCROLL_STYLE=flick: THRUM_FLICKS flicks down (default 3),
+                                      0.2 s of fingers and a glide each, then as many back up
+                                      if the page moved
       --scroll-probe survey           what it would anchor to over every window on screen
       --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1)
       --render-welcome <out.png>      the welcome window as a PNG
@@ -273,6 +276,64 @@ enum CLI {
                 guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) else { return }
                 e.location = point
                 e.post(tap: .cghidEventTap)
+            }
+            if ProcessInfo.processInfo.environment["THRUM_SCROLL_STYLE"] == "flick" {
+                // Like flicking: 0.2 s of fingers, then a glide that slows down, THRUM_FLICKS times
+                // (default 3), looked at the way Thrum does (fingers and glide, a new gesture each
+                // flick). Then the same number of flicks back up, unwatched.
+                let flicks = Int(ProcessInfo.processInfo.environment["THRUM_FLICKS"] ?? "") ?? 3
+                let start = CACurrentMediaTime()
+                var scrolled = CGVector.zero
+                var sinceLook = 0
+                var moved = false
+                func send(_ dy: Int32, phase: Int64, momentum: Int64, look: Bool) {
+                    guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: dy, wheel2: 0, wheel3: 0) else { return }
+                    e.location = point
+                    e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                    e.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                    e.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+                    e.post(tap: .cghidEventTap)
+                    scrolled.dy += Double(dy)
+                    usleep(10_000)
+                    sinceLook += 1
+                    guard look, sinceLook >= 6 else { return }
+                    sinceLook = 0
+                    let v = probe.look(scrolled: scrolled, at: point)
+                    switch v {
+                    case .verdict(let state):
+                        scrolled = .zero
+                        if state == .moving { moved = true }
+                        print(String(format: "  %.2f s: %@", CACurrentMediaTime() - start, "\(state)"))
+                    case .anchored: scrolled = .zero
+                    default: break
+                    }
+                }
+                func flick(_ sign: Int32, look: Bool) {
+                    if look {
+                        let r = probe.restart(at: point)
+                        if case .kept = r {} else { scrolled = .zero }
+                        print(String(format: "  %.2f s: new flick, %@", CACurrentMediaTime() - start, "\(r)"))
+                    }
+                    for i in 0..<20 { send(12 * sign, phase: i == 0 ? 1 : 2, momentum: 0, look: look) }
+                    send(0, phase: 4, momentum: 0, look: false)
+                    var speed = 12.0
+                    var i = 0
+                    while speed >= 1 {
+                        send(Int32(speed.rounded()) * sign, phase: 0, momentum: i == 0 ? 1 : 2, look: look)
+                        speed *= 0.95
+                        i += 1
+                    }
+                    send(0, phase: 0, momentum: 3, look: false)
+                    usleep(250_000)
+                }
+                print("down:")
+                for _ in 0..<flicks { flick(-1, look: true) }
+                // Put the page back, unless it never moved (it was at its end already).
+                if moved {
+                    usleep(300_000)
+                    for _ in 0..<flicks { flick(1, look: false) }
+                }
+                return 0
             }
             if ProcessInfo.processInfo.environment["THRUM_SCROLL_STYLE"] == "trackpad" {
                 // Like a finger: 4 px every 10 ms with scroll phases, a look every 60 ms, then the same way back.

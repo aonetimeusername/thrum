@@ -67,7 +67,10 @@ final class ScrollEffect {
                 probe.began(at: point)
             }
         }
-        if stopAtEnd && fingers {
+        // Momentum counts too: a flick is a fifth of a second of fingers and then a second of glide,
+        // and the end of the page usually arrives during the glide.
+        let gliding = momentum && delta > 0
+        if stopAtEnd && (fingers || gliding) {
             probe.scrolled(dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), at: point)
         }
         accumulated += delta

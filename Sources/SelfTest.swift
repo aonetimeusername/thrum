@@ -231,6 +231,26 @@ enum SelfTest {
         check("a page already at its end goes quiet within a second", verdict(outcome) == .stuck && waited <= 0.9,
               String(format: "%@ after %.2f s", "\(outcome)", waited))
 
+        // Short flicks at the end of a page: a fifth of a second of fingers, then a pause (the glide
+        // isn't looked at here). The wait carries over from one flick to the next.
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        var flicks = 0
+        since = 0
+        outcome = .wait
+        flicking: while flicks < 8 {
+            flicks += 1
+            for _ in 0..<4 {
+                since -= 24
+                outcome = look(p, since)
+                if verdict(outcome) != nil { break flicking }
+            }
+            t += 0.6
+            if case .anchored = p.restart(at: pointer, now: t) { since = 0 }
+        }
+        check("short flicks at the end of a page add up to stuck", verdict(outcome) == .stuck && flicks <= 4, "\(flicks) flicks")
+
         // A canvas or a big pane can scroll its insides without its element moving: keep ticking.
         let canvas = Fake(CGRect(x: 0, y: 100, width: 800, height: 500), role: "AXGroup")
         p = probe(window: window, [canvas])
@@ -270,6 +290,48 @@ enum SelfTest {
         }
         check("batched position updates (Chromium) never read as stuck", !verdicts.contains(.stuck) && verdicts.contains(.moving),
               "\(verdicts)")
+
+        // The same, flicked: the page moves only while the fingers are on it, and its batches land
+        // anywhere, often in the pause between two flicks. Big and small flicks, short and long pauses.
+        for (step, pause) in [(24.0, 0.6), (8.0, 1.0), (8.0, 0.45)] {
+            items = page()
+            p = probe(window: window, items)
+            var real = 0.0, shown = 0.0, nextBatch = t + 0.36
+            func sync() { while t >= nextBatch { shift(items, by: real - shown); shown = real; nextBatch += 0.36 } }
+            _ = look(p, 0)
+            verdicts = []
+            since = 0
+            for _ in 0..<12 {
+                for _ in 0..<4 {
+                    real -= step; since -= step
+                    t += 0.06; sync()
+                    let o = p.look(scrolled: CGVector(dx: 0, dy: since), at: pointer, now: t)
+                    if let v = verdict(o) { verdicts.append(v); since = 0 }
+                    if case .anchored = o { since = 0 }
+                }
+                t += pause; sync()
+                if case .anchored = p.restart(at: pointer, now: t) { since = 0 }
+            }
+            check("flicking a Chromium page mid-way never reads as stuck (\(Int(step)) pt, \(pause) s apart)",
+                  !verdicts.contains(.stuck) && verdicts.contains(.moving), "\(verdicts.map { "\($0)" })")
+        }
+
+        // A pause after a move doesn't count as standing still: the next flick waits for the late batch.
+        items = page()
+        p = probe(window: window, items)
+        _ = look(p, 0)
+        shift(items, by: -40)
+        _ = look(p, -40)                                          // moving
+        t += 2.0
+        let carried = p.restart(at: pointer, now: t)
+        var early: [String] = []
+        since = 0
+        for _ in 0..<5 { since -= 24; let o = look(p, since); if !isWait(o) { early.append("\(o)") } }
+        shift(items, by: since)                                   // the batch arrives 0.3 s in
+        outcome = look(p, since - 24)
+        check("a pause between flicks isn't counted as the page standing still",
+              { if case .kept = carried { return true } else { return false } }() && early.isEmpty && verdict(outcome) == .moving,
+              "restart \(carried), early \(early), then \(outcome)")
 
         // AppKit and Safari refresh at once: Thrum learns that and answers within a fifth of a second.
         items = page()

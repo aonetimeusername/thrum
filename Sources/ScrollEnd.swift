@@ -57,6 +57,7 @@ final class ScrollMotionProbe {
     private var areas: [Area] = []
     private var stillSince: Double?               // first look that saw no movement since the last move
     private var windowHeight: Double?             // of the window the anchors are in
+    private var lastLookAt = 0.0
 
     /// What happened during the current gesture, for the log (lock).
     private struct GestureNotes { var place = ""; var moving = 0, stuck = 0, unknown = 0, lost = 0 }
@@ -120,7 +121,7 @@ final class ScrollMotionProbe {
             lock.lock()
             busy = false
             switch outcome {
-            case .wait:
+            case .wait, .kept:
                 break
             case .anchored:
                 pending = .zero
@@ -142,22 +143,37 @@ final class ScrollMotionProbe {
         }
     }
 
-    /// A new scroll gesture: the pointer may be over another page by now, so the old anchors go
-    /// and new ones are taken at once. The last verdict stays until the new one, so pushing again
-    /// at the end of a page doesn't let a tick slip through.
+    /// A new scroll gesture: the pointer may be over another page by now, so new anchors are taken
+    /// at once. If they are the same elements and nothing has moved since the last look, it is the
+    /// same push going on (short flicks at the end of a page), and the wait for a verdict carries on
+    /// instead of starting over. The last verdict stays until the new one, so pushing again at the
+    /// end of a page doesn't let a tick slip through.
     func began(at point: CGPoint) {
+        let now = CACurrentMediaTime()
+        if !trusted || now - trustCheckedAt > 2 { trusted = AXIsProcessTrusted(); trustCheckedAt = now }
         guard trusted else { return }
         lock.lock()
-        pending = .zero
+        let before = pending
         busy = true
-        lastProbe = CACurrentMediaTime()
+        lastProbe = now
         lock.unlock()
         queue.async { [self] in
             let outcome = restart(at: point)
             let place = describe()
             lock.lock()
             busy = false
-            if case .lost = outcome { state = .unknown; notes.lost += 1 }
+            switch outcome {
+            case .kept:
+                break
+            case .lost:
+                state = .unknown
+                notes.lost += 1
+                fallthrough
+            default:
+                // A fresh start: what was scrolled before this gesture began doesn't count.
+                pending.dx -= before.dx
+                pending.dy -= before.dy
+            }
             notes.place = place
             lock.unlock()
         }
@@ -184,11 +200,27 @@ final class ScrollMotionProbe {
         return "\(app): \(anchorSummary)\(areaIndex != nil ? " seen moving" : "")"
     }
 
-    enum Outcome { case wait, anchored, verdict(State), lost }
+    enum Outcome { case wait, anchored, kept, verdict(State), lost }
 
-    /// Fresh anchors under the pointer (probe queue; called directly by --selftest).
+    /// Anchors under the pointer for a new gesture (probe queue; called directly by --selftest).
+    /// `.kept` when they are the ones already held and none has moved: the clock runs on.
     func restart(at point: CGPoint, now: Double = CACurrentMediaTime()) -> Outcome {
-        anchors = pickAnchors(near: point)
+        let picked = pickAnchors(near: point)
+        if !anchors.isEmpty, picked.count == anchors.count,
+           zip(picked, anchors).allSatisfy({ new, old in
+               reader.same(new.element, old.element)
+                   && abs(new.origin.x - old.origin.x) < 1 && abs(new.origin.y - old.origin.y) < 1
+           }) {
+            // Only time spent pushing counts: between gestures Chromium doesn't refresh positions,
+            // so the pause says nothing about whether the page moves.
+            let pause = max(0, now - lastLookAt)
+            anchoredAt += pause
+            stillSince = stillSince.map { $0 + pause }
+            lastLookAt = now
+            return .kept
+        }
+        anchors = picked
+        lastLookAt = now
         anchoredAt = now
         freshAnchors = true
         stillSince = nil
@@ -242,6 +274,7 @@ final class ScrollMotionProbe {
         let vertical = abs(scrolled.dy) >= abs(scrolled.dx)
         let expected = vertical ? scrolled.dy : scrolled.dx
         if anchors.isEmpty { return restart(at: point, now: now) }
+        lastLookAt = now
         guard abs(expected) >= 12 else { return .wait }    // too little scrolling to judge
         var frames: [CGRect?] = []
         var anyFollowed = false
