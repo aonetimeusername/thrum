@@ -466,7 +466,7 @@ enum SelfTest {
                     last.add([text])
                 }
                 // A sentinel right after the last message and an overlay hung at the end of the list,
-                // wider than it, as Claude's chat has.
+                // wider than it, as some Electron chat apps have.
                 let sentinel = Fake(CGRect(x: 0, y: lastBottom, width: 800, height: 1), role: "AXGroup")
                 let overlay = Fake(CGRect(x: 400, y: 0, width: 1000, height: 1), role: "AXGroup")
                 list.add([older, last, sentinel, overlay])
