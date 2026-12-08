@@ -2,10 +2,10 @@
 
 ## 1.0.3 (8 December 2026)
 
-- The ticks at the end of a page now stop in Chrome and Electron apps too. 1.0.1 and 1.0.2 looked at the page only while your fingers were down and started the wait over with every flick. Those apps report positions late, so a flick ended before Thrum could decide, and the ticks went on. Now it keeps watching through the glide after a flick and carries the wait from one flick to the next while nothing moves. Scrolling back the other way ticks again at once, and the end of one page no longer mutes the start of a scroll somewhere else.
-- Scrolling down in a chat that already sits at its bottom (Claude and other chat apps) ticked on forever, because Thrum only went quiet on pages it had seen move first. Now it stops there too, about a second into the push, and knocks once. Over a canvas or a big editor pane it keeps ticking as before.
+- The ticks really stop at the end of a page now, in Claude, Chrome and other Electron apps too. Thrum reads where the content under the pointer ends before the first tick, so pushing at a page that is already at its end is quiet from the start, with one knock. In 1.0.1 and 1.0.2 it only watched whether the page moved, and those apps report that late: a flick was over before Thrum could decide, and the ticks went on.
+- The motion check got better too: it keeps watching through the glide after a flick and carries over from one flick to the next, and it checks the structure's answer. Scrolling back the other way ticks again at once, and the end of one page no longer mutes the start of a scroll somewhere else.
 - Known limit: while a chat is still writing its reply, the page itself moves, so pushing at its bottom keeps ticking until the reply is done.
-- Long scroll gestures leave one line in ~/Library/Logs/Thrum.log saying which app was under the pointer and what the page-end check decided, so "it keeps ticking" can be traced.
+- Long scroll gestures leave one line in ~/Library/Logs/Thrum.log saying which app was under the pointer and what the page-end check decided.
 
 ## 1.0.2 (8 December 2026)
 

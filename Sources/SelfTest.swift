@@ -168,7 +168,11 @@ enum SelfTest {
     private static func scrollEnd() {
         final class Fake {
             var frame: CGRect; var area: Fake?; var role: String
+            var parent: Fake?          // strong: tests build small trees and drop them
+            var children: [Fake] = []
+            var scrollValue: Double?
             init(_ f: CGRect, area: Fake? = nil, role: String = "AXStaticText") { frame = f; self.area = area; self.role = role }
+            @discardableResult func add(_ kids: [Fake]) -> Fake { for k in kids { k.parent = self; children.append(k) }; return self }
         }
         func probe(window: CGRect, _ elements: [Fake], header: Fake? = nil) -> ScrollMotionProbe {
             let p = ScrollMotionProbe()
@@ -182,7 +186,13 @@ enum SelfTest {
                 window: { _ in windowObject },
                 same: { $0 === $1 },
                 area: { ($0 as? Fake)?.area ?? windowObject },
-                role: { ($0 as? Fake)?.role })
+                role: { ($0 as? Fake)?.role },
+                parent: { ($0 as? Fake)?.parent },
+                children: { e, fromEnd, n in
+                    let kids = (e as? Fake)?.children ?? []
+                    return Array(fromEnd ? kids.reversed().prefix(n) : kids.prefix(n))
+                },
+                verticalScroll: { ($0 as? Fake)?.scrollValue })
             return p
         }
         func page(x: Double = 0, area: Fake? = nil, role: String = "AXStaticText") -> [Fake] {
@@ -437,6 +447,99 @@ enum SelfTest {
             p.began(at: elsewhere, now: now); p.settle()
             check("through the app: the end of one page doesn't mute a scroll on another",
                   stuckAgain == .stuck && p.current != .stuck, "\(stuckAgain) → \(p.current)")
+        }
+
+        // Ends read from the page's structure, before any motion: a chat whose list box fills its
+        // scroller, with room under the last message for the message box.
+        do {
+            func chat(lastBottom: Double, bubble: Bool = false) -> (probe: ScrollMotionProbe, hit: Fake, list: Fake, last: Fake) {
+                let scroller = Fake(window, role: "AXGroup")
+                let list = Fake(window, role: "AXGroup")
+                let older = Fake(CGRect(x: 0, y: 0, width: 800, height: 400), role: "AXGroup")      // clipped at the top
+                let last = Fake(CGRect(x: 0, y: lastBottom - 300, width: 800, height: 300), role: "AXGroup")
+                let text = Fake(CGRect(x: 40, y: lastBottom - 250, width: 700, height: 40))
+                if bubble {
+                    // A tall message with padding inside, not filling anything: not the pane.
+                    let inner = Fake(CGRect(x: 40, y: lastBottom - 290, width: 700, height: 100))
+                    last.add([inner])
+                } else {
+                    last.add([text])
+                }
+                // A sentinel right after the last message and an overlay hung at the end of the list,
+                // wider than it, as Claude's chat has.
+                let sentinel = Fake(CGRect(x: 0, y: lastBottom, width: 800, height: 1), role: "AXGroup")
+                let overlay = Fake(CGRect(x: 400, y: 0, width: 1000, height: 1), role: "AXGroup")
+                list.add([older, last, sentinel, overlay])
+                scroller.add([list])
+                let p = probe(window: window, [text, last, older, list])
+                p.assumeTrusted = true
+                return (p, bubble ? last.children[0] : text, list, last)
+            }
+            func pushed(_ p: ScrollMotionProbe, _ dy: Double, at point: CGPoint, events: Int = 3) -> ScrollMotionProbe.State {
+                var now = 900.0
+                p.began(at: point, now: now); p.settle()
+                for _ in 0..<events { now += 0.01; p.scrolled(dx: 0, dy: dy, at: point, now: now) }
+                p.settle()
+                return p.current
+            }
+            var c = chat(lastBottom: 700)
+            let inMessage = CGPoint(x: 400, y: 470)
+            check("structure: a chat at its bottom goes quiet before the first tick (12 pt)",
+                  pushed(c.probe, -4, at: inMessage) == .stuck, "\(c.probe.current)")
+            c = chat(lastBottom: 700)
+            check("structure: pushing up from the bottom still ticks", pushed(c.probe, 4, at: inMessage) != .stuck, "\(c.probe.current)")
+            c = chat(lastBottom: 900)                                       // the last message runs to the edge
+            check("structure: content reaching the edge isn't taken for the bottom",
+                  pushed(c.probe, -4, at: CGPoint(x: 400, y: 670)) != .stuck, "\(c.probe.current)")
+            c = chat(lastBottom: 900, bubble: true)
+            check("structure: padding inside a tall message isn't taken for the bottom",
+                  pushed(c.probe, -4, at: CGPoint(x: 400, y: 640)) != .stuck, "\(c.probe.current)")
+
+            c = chat(lastBottom: 700)                                       // learns the 200 pt under the last message
+            _ = c.probe.findEnds(at: inMessage)
+            c.last.frame.origin.y += 150                                    // scrolled up 150: 50 pt left under it
+            for k in c.last.children { k.frame.origin.y += 150 }
+            let up150 = c.probe.findEnds(at: CGPoint(x: 400, y: 620))
+            check("structure: a little above the bottom reads as not at the bottom (padding learned)",
+                  up150?.ends.bottom == false, "\(String(describing: up150?.ends))")
+
+            c = chat(lastBottom: 700)
+            c.last.frame = CGRect(x: 0, y: 0, width: 0, height: 0)          // not placed
+            let unplaced = c.probe.findEnds(at: CGPoint(x: 400, y: 470))
+            check("structure: content without a place can't tell", unplaced?.ends.bottom == nil, "\(String(describing: unplaced?.ends))")
+
+            let area = Fake(window, role: "AXScrollArea")
+            area.scrollValue = 1.0
+            let row = Fake(CGRect(x: 0, y: 300, width: 800, height: 24))
+            area.add([row])
+            let ap = probe(window: window, [row])
+            ap.assumeTrusted = true
+            check("structure: a scroll area's bar at the end means the bottom", ap.findEnds(at: CGPoint(x: 400, y: 310))?.ends == ScrollMotionProbe.Ends(bottom: true, top: false))
+
+            // A layout that fools the structure: it says "bottom", but the page moves with the fingers.
+            c = chat(lastBottom: 700)
+            var t2 = 1000.0
+            c.probe.began(at: inMessage, now: t2); c.probe.settle()
+            var fooledFirst: ScrollMotionProbe.State = .unknown
+            for i in 0..<30 {
+                t2 += 0.01
+                for e in [c.last] + c.last.children { e.frame.origin.y -= 4 }     // it does move
+                c.probe.scrolled(dx: 0, dy: -4, at: inMessage, now: t2)
+                c.probe.settle()
+                if i == 3 { fooledFirst = c.probe.current }
+            }
+            check("structure: a page that moves anyway overrules it and ticks again",
+                  fooledFirst == .stuck && c.probe.current == .moving, "\(fooledFirst) → \(c.probe.current)")
+
+            // Read while the page rests after one gesture, known at the very first event of the next.
+            c = chat(lastBottom: 700)
+            c.probe.prefetchEnds(at: inMessage, after: 0)
+            usleep(80_000); c.probe.settle()
+            c.probe.began(at: inMessage, now: 950)
+            c.probe.scrolled(dx: 0, dy: -12, at: inMessage, now: 950.01)
+            let first = c.probe.current
+            c.probe.settle()
+            check("structure: a push at the bottom right after a rest is quiet from its first event", first == .stuck, "\(first)")
         }
 
         let wall = Fake(window)

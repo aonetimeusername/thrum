@@ -64,6 +64,7 @@ final class ScrollEffect {
             knockedThisGesture = false
             if stopAtEnd && event.phase.contains(.began) {
                 noteGesture()
+                probe.logLooks = UserDefaults.standard.bool(forKey: "scrollDebug")
                 probe.began(at: point)
             }
         }
@@ -73,9 +74,18 @@ final class ScrollEffect {
         if stopAtEnd && (fingers || gliding) {
             probe.scrolled(dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY), at: point)
         }
+        // Fingers lifted or the glide ran out: read where the page ends while it rests, for the next push.
+        if stopAtEnd && (event.phase.contains(.ended) || event.phase.contains(.cancelled) || event.momentumPhase.contains(.ended)) {
+            probe.prefetchEnds(at: point)
+        }
         accumulated += delta
         guard accumulated >= step else { return }
         accumulated = accumulated.truncatingRemainder(dividingBy: step)
+        if stopAtEnd && probe.holdTicks() {
+            silenced += 1
+            gestureQuiet += 1
+            return
+        }
         if stopAtEnd && probe.current == .stuck {
             silenced += 1
             gestureQuiet += 1

@@ -40,6 +40,20 @@ final class ScrollMotionProbe {
     /// For --selftest, which runs without Accessibility access.
     var assumeTrusted = false
 
+    /// Where the content under the pointer ends, read from the page's structure (lock). At the start
+    /// of a gesture the page is settled, so this answers before the first tick, even in Chromium,
+    /// whose positions run late while a page moves.
+    struct Ends: Equatable { var bottom: Bool?; var top: Bool? }
+    private var ends: Ends?
+    private var endsAsked: Double?                // a structure read is on its way since then
+    private var cached: (point: CGPoint, ends: Ends, at: Double)?
+    private var gestureCount = 0
+    private var overruled = false                 // the page moved though the structure said it was at its end
+    /// Probe queue: the pane whose ends were read, and the largest gaps seen under its content
+    /// (padding, say room for a chat's message box), by pane.
+    private var pane: AnyObject?
+    private var paddings: [String: (bottom: Double, top: Double)] = [:]
+
     /// How the page is read. The default asks the Accessibility API; tests put fake elements here.
     struct Reader {
         var element: (CGPoint) -> AnyObject?
@@ -49,6 +63,11 @@ final class ScrollMotionProbe {
         /// The scroll area an element belongs to (its nearest AXScrollArea), else its window.
         var area: (AnyObject) -> AnyObject?
         var role: (AnyObject) -> String?
+        var parent: (AnyObject) -> AnyObject? = { _ in nil }
+        /// Up to `count` children from the end (last first) or from the start.
+        var children: (AnyObject, _ fromEnd: Bool, _ count: Int) -> [AnyObject] = { _, _, _ in [] }
+        /// The value (0…1) of a scroll area's vertical scroll bar, if it has one.
+        var verticalScroll: (AnyObject) -> Double? = { _ in nil }
     }
     var reader: Reader!
 
@@ -70,7 +89,7 @@ final class ScrollMotionProbe {
     private var lastLookAt = 0.0
 
     /// What happened during the current gesture, for the log (lock).
-    private struct GestureNotes { var place = ""; var moving = 0, stuck = 0, unknown = 0, lost = 0 }
+    private struct GestureNotes { var place = ""; var moving = 0, stuck = 0, unknown = 0, lost = 0, events = 0, looks = 0 }
     private var notes = GestureNotes()
 
     /// Moving content must cover at least this share of the scroll; a rubber band covers far less.
@@ -79,6 +98,9 @@ final class ScrollMotionProbe {
     static let interval = 0.06
     /// Prints what each look measured (`--scroll-probe`).
     var debug = false
+    /// Writes every look to the log (`defaults write studio.nazaroff.thrum scrollDebug -bool YES`).
+    var logLooks = false
+    private var lookInfo = ""                     // what the last look measured (probe queue)
 
     init() {
         AXUIElementSetMessagingTimeout(systemWide, 0.05)
@@ -105,7 +127,27 @@ final class ScrollMotionProbe {
                 guard let w = Self.attribute(element as! AXUIElement, kAXWindowAttribute), CFGetTypeID(w) == AXUIElementGetTypeID() else { return nil }
                 return w
             },
-            role: { Self.attribute($0 as! AXUIElement, kAXRoleAttribute) as? String })
+            role: { Self.attribute($0 as! AXUIElement, kAXRoleAttribute) as? String },
+            parent: { element in
+                guard let p = Self.attribute(element as! AXUIElement, kAXParentAttribute), CFGetTypeID(p) == AXUIElementGetTypeID() else { return nil }
+                return p
+            },
+            children: { Self.children(of: $0 as! AXUIElement, fromEnd: $1, count: $2) },
+            verticalScroll: { element in
+                guard let bar = Self.attribute(element as! AXUIElement, kAXVerticalScrollBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return nil }
+                return (Self.attribute(bar as! AXUIElement, kAXValueAttribute) as? NSNumber)?.doubleValue
+            })
+    }
+
+    private static func children(of element: AXUIElement, fromEnd: Bool, count wanted: Int) -> [AnyObject] {
+        var count: CFIndex = 0
+        guard AXUIElementGetAttributeValueCount(element, kAXChildrenAttribute as CFString, &count) == .success, count > 0 else { return [] }
+        let n = min(count, wanted)
+        var values: CFArray?
+        guard AXUIElementCopyAttributeValues(element, kAXChildrenAttribute as CFString, fromEnd ? count - n : 0, n, &values) == .success,
+              let list = values as? [AnyObject] else { return [] }
+        let elements = list.filter { CFGetTypeID($0) == AXUIElementGetTypeID() }
+        return fromEnd ? elements.reversed() : elements
     }
 
     var current: State {
@@ -124,6 +166,7 @@ final class ScrollMotionProbe {
     func scrolled(dx: Double, dy: Double, at point: CGPoint, now: Double = CACurrentMediaTime()) {
         guard checkTrust(now) else { return }
         lock.lock()
+        notes.events += 1
         if let h = heading, case let back = max(0, against - (dx * h.dx + dy * h.dy)), back >= Self.turnAround {
             // Scrolling back the other way, say up from the end of a page: the end is behind.
             pending = CGVector(dx: -h.dx * back, dy: -h.dy * back)
@@ -140,17 +183,36 @@ final class ScrollMotionProbe {
             heading = abs(pending.dy) >= abs(pending.dx)
                 ? CGVector(dx: 0, dy: pending.dy > 0 ? 1 : -1) : CGVector(dx: pending.dx > 0 ? 1 : -1, dy: 0)
         }
-        if busy || now - lastProbe < Self.interval { lock.unlock(); return }
+        let knock = applyEnds()
+        if busy || now - lastProbe < Self.interval { lock.unlock(); if knock { onStuck?() }; return }
         busy = true
         lastProbe = now
         let scrolled = pending
         let fresh = rebase
         rebase = false
+        notes.looks += 1
+        let saidEnd = endsSay == true
         lock.unlock()
+        if knock { onStuck?() }
         queue.async { [self] in
-            let outcome = fresh ? restart(at: point, now: now, keep: false) : look(scrolled: scrolled, at: point, now: now)
+            lookInfo = ""
+            var outcome = fresh ? restart(at: point, now: now, keep: false) : look(scrolled: scrolled, at: point, now: now)
+            let fresher = pane.flatMap { contentEnds(in: $0) }
+            if logLooks { Log.write("probe: \(fresh ? "turned, " : "")\(lookInfo) ends \(fresher.map { "\($0)" } ?? "?") -> \(outcome)") }
             lock.lock()
             busy = false
+            if case .verdict(.moving) = outcome, saidEnd {
+                // The structure said "end" and the page moved anyway: believe the page, for the rest
+                // of this gesture.
+                overruled = true
+            }
+            if let fresher { ends = fresher }
+            if endsSay == true {
+                // Just reached the end: the late batch that shows it also shows the last stretch of
+                // movement before it, which isn't a reason to tick.
+                if case .verdict(.moving) = outcome { outcome = .wait }
+                if case .verdict(.unknown) = outcome { outcome = .wait }
+            }
             switch outcome {
             case .wait, .kept:
                 break
@@ -166,11 +228,54 @@ final class ScrollMotionProbe {
                 }
             case .lost:
                 anchors = []
-                state = .unknown
+                if endsSay != true { state = .unknown }
                 notes.lost += 1
             }
+            let knock = applyEnds()
             lock.unlock()
-            if case .verdict(.stuck) = outcome { onStuck?() }
+            if case .verdict(.stuck) = outcome { onStuck?() } else if knock { onStuck?() }
+        }
+    }
+
+    /// Does the structure say the push has nowhere to go? nil: it can't tell (lock).
+    private var endsSay: Bool? {
+        guard !overruled, let ends, let h = heading, h.dx == 0 else { return nil }
+        return h.dy < 0 ? ends.bottom : ends.top     // fingers up (dy < 0) bring up what's below
+    }
+
+    /// Goes quiet at once when the structure says the page is at its end this way; true if that
+    /// is news worth a knock (lock).
+    private func applyEnds() -> Bool {
+        guard endsSay == true, state != .stuck else { return false }
+        state = .stuck
+        notes.stuck += 1
+        return true
+    }
+
+    /// Should a tick wait? Right after a gesture starts, the page's structure is being read; a few
+    /// hundredths of a second without ticks beat ticking at a page that turns out to be at its end.
+    func holdTicks(now: Double = CACurrentMediaTime()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let asked = endsAsked else { return false }
+        return now - asked < Self.structureWait
+    }
+    static let structureWait = 0.06
+
+    /// Reads the page's ends under the pointer a moment after scrolling stops, so the next gesture
+    /// knows them before its first tick.
+    func prefetchEnds(at point: CGPoint, after delay: Double = 0.4) {
+        guard checkTrust(CACurrentMediaTime()) else { return }
+        lock.lock()
+        let generation = gestureCount
+        lock.unlock()
+        queue.asyncAfter(deadline: .now() + delay) { [self] in
+            lock.lock()
+            let stale = generation != gestureCount
+            lock.unlock()
+            guard !stale, let found = findEnds(at: point) else { return }
+            lock.lock()
+            if generation == gestureCount { cached = (point, found.ends, CACurrentMediaTime()) }
+            lock.unlock()
         }
     }
 
@@ -187,10 +292,25 @@ final class ScrollMotionProbe {
         rebase = false
         busy = true
         lastProbe = now
+        gestureCount += 1
+        overruled = false
+        // What was read where the pointer rests, after the last gesture settled, holds until the
+        // structure is read again.
+        if let c = cached, hypot(c.point.x - point.x, c.point.y - point.y) < 40, now - c.at < 120 {
+            ends = c.ends
+            endsAsked = nil
+        } else {
+            ends = nil
+            endsAsked = now
+        }
+        cached = nil
         lock.unlock()
         queue.async { [self] in
             let outcome = restart(at: point, now: now, keep: keep)
+            let found = findEnds(at: point)
+            pane = found?.pane
             let place = describe()
+            if logLooks { Log.write("probe: gesture \(outcome) ends \(found.map { "\($0.ends)" } ?? "?") \(place)") }
             lock.lock()
             busy = false
             if case .kept = outcome {} else {
@@ -202,9 +322,79 @@ final class ScrollMotionProbe {
                 pending.dx -= before.dx
                 pending.dy -= before.dy
             }
+            ends = found?.ends
+            endsAsked = nil
+            let knock = applyEnds()
             notes.place = place
             lock.unlock()
+            if knock { onStuck?() }
         }
+    }
+
+    /// The pane under the pointer and whether its content stops at its bottom or top (probe queue).
+    /// An AppKit or WebKit scroll area says it with its scroll bar. Elsewhere (Chromium) the pane is
+    /// the first tall element that fills its parent, the way a scrolled list's box fills its
+    /// scroller; see `contentEnds`.
+    func findEnds(at point: CGPoint) -> (ends: Ends, pane: AnyObject)? {
+        guard let hit = reader.element(point) else { return nil }
+        let windowHeight = reader.window(hit).flatMap { reader.frame($0) }.map { Double($0.height) } ?? 800
+        var node: AnyObject = hit
+        for _ in 0..<30 {
+            if reader.role(node) == "AXScrollArea" {
+                guard let value = reader.verticalScroll(node) else { return nil }
+                return (Ends(bottom: value >= 0.995, top: value <= 0.005), node)
+            }
+            guard let parent = reader.parent(node) else { return nil }
+            if let f = reader.frame(node), f.height >= windowHeight * 0.4,
+               let pf = reader.frame(parent), Self.same(f, pf), let ends = contentEnds(in: node) {
+                return (ends, node)
+            }
+            node = parent
+        }
+        return nil
+    }
+
+    /// Does the content of a pane stop short of its bottom (or top)? A last (first) child that fills
+    /// the pane is a wrapper: look inside it. Content running past the edge, clipped at it, or not
+    /// placed at all says "not at the end" or "can't tell", never "at the end". Padding counts:
+    /// a chat leaves room under its last message for the message box, so the gap at the very bottom
+    /// is the largest one seen in this pane, and only a gap that big means the bottom.
+    func contentEnds(in pane: AnyObject) -> Ends? {
+        guard let f = reader.frame(pane), f.height > 0 else { return nil }
+        // The last (first) real piece of content: hairlines (scroll sentinels) and things that stick
+        // out of the pane sideways (overlays hung at the end of the list) don't count. Something
+        // with no size at all hasn't been placed: can't tell.
+        func gap(last: Bool) -> Double? {
+            var box = pane
+            descend: for _ in 0..<6 {
+                for child in reader.children(box, last, 8) {
+                    guard let c = reader.frame(child) else { return nil }
+                    if c.width == 0 && c.height == 0 { return nil }
+                    if c.width <= 2 || c.height <= 2 || c.minX < f.minX - 2 || c.maxX > f.maxX + 2 { continue }
+                    if Self.same(c, f) { box = child; continue descend }
+                    return last ? Double(f.maxY - c.maxY) : Double(c.minY - f.minY)
+                }
+                return nil
+            }
+            return nil
+        }
+        let key = "\(Int(f.minX)),\(Int(f.minY)),\(Int(f.width)),\(Int(f.height))"
+        var padding = paddings[key] ?? (bottom: 0, top: 0)
+        let below = gap(last: true), above = gap(last: false)
+        if let below { padding.bottom = max(padding.bottom, below) }
+        if let above { padding.top = max(padding.top, above) }
+        paddings[key] = padding
+        if paddings.count > 32 { paddings.removeAll() }
+        func atEnd(_ g: Double?, _ most: Double) -> Bool? {
+            guard let g else { return nil }
+            return g >= 8 && g >= most - 4
+        }
+        let ends = Ends(bottom: atEnd(below, padding.bottom), top: atEnd(above, padding.top))
+        return ends.bottom == nil && ends.top == nil ? nil : ends
+    }
+
+    private static func same(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 2 && abs(a.minY - b.minY) <= 2 && abs(a.maxX - b.maxX) <= 2 && abs(a.maxY - b.maxY) <= 2
     }
 
     /// Waits for the looks already sent to the probe queue (--selftest).
@@ -216,7 +406,7 @@ final class ScrollMotionProbe {
         lock.lock(); defer { lock.unlock() }
         let n = notes
         notes = GestureNotes()
-        return "\(n.place.isEmpty ? "?" : n.place) | verdicts moving \(n.moving), stuck \(n.stuck), unknown \(n.unknown), lost \(n.lost)"
+        return "\(n.place.isEmpty ? "?" : n.place) | events \(n.events), looks \(n.looks), verdicts moving \(n.moving), stuck \(n.stuck), unknown \(n.unknown), lost \(n.lost)"
     }
 
     /// The app under the pointer and the anchors (probe queue).
@@ -323,9 +513,10 @@ final class ScrollMotionProbe {
             let moved = vertical ? frame.minY - anchor.origin.y : frame.minX - anchor.origin.x
             if abs(moved) >= abs(expected) * Self.followShare { anyFollowed = true }
         }
-        if debug {
-            let moves = zip(anchors, frames).compactMap { a, f in f.map { vertical ? $0.minY - a.origin.y : $0.minX - a.origin.x } }
-            print(String(format: "  scrolled %.0f, anchors moved %@", expected, moves.map { String(format: "%.0f", $0) }.joined(separator: ", ")))
+        if debug || logLooks {
+            let moves = zip(anchors, frames).map { a, f in f.map { String(format: "%.0f", vertical ? $0.minY - a.origin.y : $0.minX - a.origin.x) } ?? "gone" }
+            lookInfo = String(format: "scrolled %.0f, moved %@, pushed %.2f of %.2f s", expected, moves.joined(separator: " "), now - anchoredAt, stuckWindow)
+            if debug { print("  " + lookInfo) }
         }
         guard frames.contains(where: { $0 != nil }) else { return .lost }
         if !anyFollowed {
@@ -381,6 +572,8 @@ final class ScrollMotionProbe {
             guard let element = reader.element(p), let frame = reader.frame(element) else { continue }
             // A container as large as the window doesn't move with the page: it tells nothing.
             if let w = windowFrame, frame.height >= w.height * 0.75, frame.width >= w.width * 0.75 { continue }
+            // Nor does a pane as tall as the window: it is the scroller, not what it scrolls.
+            if let w = windowFrame, frame.height >= w.height * 0.9 { continue }
             if result.contains(where: { reader.same($0.element, element) }) { continue }
             result.append(Anchor(element: element, origin: frame.origin))
         }

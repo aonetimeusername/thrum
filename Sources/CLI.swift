@@ -30,6 +30,7 @@ enum CLI {
                                       0.2 s of fingers and a glide each, then as many back up
                                       if the page moved
       --scroll-probe survey           what it would anchor to over every window on screen
+      --scroll-probe ends [x y]       where the page under the point ends, read from its structure
       --render-panel <out.png>        the menu bar panel as a PNG (THRUM_LANG=en|ru, THRUM_DARK=1, THRUM_EXPAND=1)
       --render-welcome <out.png>      the welcome window as a PNG
       --render-hero <out.png>         the README / site banner
@@ -261,12 +262,23 @@ enum CLI {
     private static func scrollProbe(_ rest: [String]) -> Int32 {
         guard AXIsProcessTrusted() else { print("no Accessibility access: the page-end check is off"); return 1 }
         var args = rest
-        let mode = args.first.flatMap { ["real", "survey"].contains($0) ? $0 : nil }
+        let mode = args.first.flatMap { ["real", "survey", "ends"].contains($0) ? $0 : nil }
         if mode != nil { args.removeFirst() }
         if mode == "survey" { return scrollSurvey() }
         var point = CGEvent(source: nil)?.location ?? .zero
         if args.count >= 2, let x = Double(args[0]), let y = Double(args[1]) { point = CGPoint(x: x, y: y) }
         let probe = ScrollMotionProbe()
+        if mode == "ends" {
+            let started = CACurrentMediaTime()
+            let found = probe.findEnds(at: point)
+            let ms = (CACurrentMediaTime() - started) * 1000
+            guard let found else { print(String(format: "at %.0f,%.0f: can't tell (%.1f ms)", point.x, point.y, ms)); return 1 }
+            let f = probe.reader.frame(found.pane) ?? .zero
+            print(String(format: "at %.0f,%.0f: bottom %@, top %@ — pane %@ %.0f,%.0f %.0fx%.0f (%.1f ms)", point.x, point.y,
+                         "\(found.ends.bottom.map { "\($0)" } ?? "?")", "\(found.ends.top.map { "\($0)" } ?? "?")",
+                         probe.reader.role(found.pane) ?? "?", f.minX, f.minY, f.width, f.height, ms))
+            return 0
+        }
         probe.debug = true
         let first = probe.look(scrolled: .zero, at: point)
         print("at \(Int(point.x)),\(Int(point.y)): \(first)  \(probe.anchorSummary)")
