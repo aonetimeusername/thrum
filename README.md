@@ -8,6 +8,8 @@ There is a motor under your MacBook's trackpad. It fakes the click you feel when
 
 **[Download Thrum](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg)** · macOS 14.2 or later · a Force Touch trackpad · free, MIT · [Читать по-русски](README.ru.md)
 
+<p align="center"><img src="docs/media/feel-en.gif" alt="Thrum: a tick as you scroll, a detent as you pinch, a thump on a swipe, a knock at the screen edge, the beat under your finger" width="100%"></p>
+
 ## What you feel
 
 | Effect | What happens |

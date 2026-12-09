@@ -8,6 +8,8 @@
 
 **[Скачать Thrum](https://github.com/aonetimeusername/thrum/releases/latest/download/Thrum.dmg)** · macOS 14.2 или новее · трекпад с Force Touch · бесплатно, MIT · [English](README.md)
 
+<p align="center"><img src="docs/media/feel-ru.gif" alt="Thrum: щелчок на скролле, щелчок на щипке, толчок на свайпе, стук о край экрана, бит под пальцем" width="100%"></p>
+
 ## Что чувствуешь
 
 | Эффект | Что происходит |
