@@ -12,18 +12,7 @@ enum ZonesWindow {
         }
         let host = NSHostingController(rootView: ZonesEditorView(model: AppModel.shared))
         let w = NSWindow(contentViewController: host)
-        // The live preview (finger dots, levels, the steering's feel) runs only while this window is in front:
-        // left open behind other apps or in the Dock, it would knock in the finger in every app.
-        let center = NotificationCenter.default
-        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) { _ in
-            GameZones.shared.previewing = true
-        }
-        center.addObserver(forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { _ in
-            GameZones.shared.previewing = false
-        }
-        center.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
-            GameZones.shared.previewing = false
-        }
+        previewWhileKey(w)
         w.styleMask = [.titled, .closable, .miniaturizable]
         w.title = tr("Game zones", "Игровые зоны")
         w.isReleasedWhenClosed = false
@@ -31,6 +20,22 @@ enum ZonesWindow {
         window = w
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
+    }
+
+    /// The live preview (finger dots, levels, the steering's feel) runs only while the window is in front:
+    /// left open behind other apps or in the Dock, it would knock in the finger in every app.
+    /// The self-test passes its own zones and center, and no queue (it posts on its own thread).
+    static func previewWhileKey(_ window: AnyObject, zones: GameZones = .shared,
+                                center: NotificationCenter = .default, queue: OperationQueue? = .main) {
+        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: queue) { _ in
+            zones.previewing = true
+        }
+        center.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: queue) { _ in
+            zones.previewing = false
+        }
+        center.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: queue) { _ in
+            zones.previewing = false
+        }
     }
 }
 

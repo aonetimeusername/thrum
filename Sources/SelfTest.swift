@@ -31,6 +31,7 @@ enum SelfTest {
         zonesZeroStart()
         zonesSwitchOffRace()
         zonesHotkey()
+        zonesEditorPreview()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1282,6 +1283,23 @@ enum SelfTest {
         let more = hotkey([.control, .option, .command]) || hotkey([.control, .option, .shift])
         check("zones: ⌃⌥G works, with Caps Lock on too", plain && caps, "plain \(plain), Caps Lock \(caps)")
         check("zones: ⌃⌥G ignores key repeat and extra modifiers", !repeated && !more, "repeat \(repeated), with ⌘ or ⇧ \(more)")
+    }
+
+    /// The zones editor previews only while its window is in front: from becoming key, not after another app
+    /// comes in front, not after closing. No window is made: the notifications go to a stand-in object on a
+    /// center of the test's own.
+    private static func zonesEditorPreview() {
+        let zones = GameZones()
+        let window = NSObject()
+        let center = NotificationCenter()
+        ZonesWindow.previewWhileKey(window, zones: zones, center: center, queue: nil)
+        var seen = [zones.previewing]
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,
+                     NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification] {
+            center.post(name: name, object: window)
+            seen.append(zones.previewing)
+        }
+        check("zones: the editor previews only while it is in front", seen == [false, true, false, true, false], "\(seen)")
     }
 
     private static func motorBudget() {
