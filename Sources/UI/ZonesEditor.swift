@@ -5,7 +5,6 @@ enum ZonesWindow {
     private static var window: NSWindow?
 
     static func show() {
-        GameZones.shared.previewing = true
         if let window {
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
@@ -13,7 +12,16 @@ enum ZonesWindow {
         }
         let host = NSHostingController(rootView: ZonesEditorView(model: AppModel.shared))
         let w = NSWindow(contentViewController: host)
-        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
+        // The live preview (finger dots, levels, the steering's feel) runs only while this window is in front:
+        // left open behind other apps or in the Dock, it would knock in the finger in every app.
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: w, queue: .main) { _ in
+            GameZones.shared.previewing = true
+        }
+        center.addObserver(forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { _ in
+            GameZones.shared.previewing = false
+        }
+        center.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
             GameZones.shared.previewing = false
         }
         w.styleMask = [.titled, .closable, .miniaturizable]
