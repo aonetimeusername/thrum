@@ -32,6 +32,7 @@ enum SelfTest {
         zonesSwitchOffRace()
         zonesHotkey()
         zonesEditorPreview()
+        zonesLockKnockAfterPause()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1351,6 +1352,31 @@ enum SelfTest {
             seen.append(zones.previewing)
         }
         check("zones: the editor previews only while it is in front", seen == [false, true, false, true, false], "\(seen)")
+    }
+
+    /// Steering set to the zone's middle, a finger landing straight at full lock: the knock is felt each time,
+    /// also after the preview (or the zones) paused while a finger was at full lock.
+    private static func zonesLockKnockAfterPause() {
+        var knocks = 0
+        let g = GameZones()
+        g.player = { w, _ in if w.key == Waveform.knock.key { knocks += 1 } }
+        g.usesTimer = false
+        var set = ZoneSet.presets[0].make()                     // Racing: steering across the top
+        set.zones[0].centredInZone = true
+        g.set = set
+        let atLock = Float(0.5 + 20 / surface.width)            // 20 mm right of the middle, past the 14 mm lock
+        func frame(_ id: Int32, at t: Double) {
+            g.process([Finger(id: id, state: 4, x: atLock, y: 0.8, size: 1, pressure: 40)], at: t, surface: surface)
+        }
+        var t = 0.0
+        g.previewing = true
+        for _ in 0..<5 { frame(1, at: t); t += 0.008 }
+        g.previewing = false                                    // the editor goes behind another app
+        frame(1, at: t); t += 0.008
+        g.process([], at: t, surface: surface); t += 0.008      // the finger lifts meanwhile
+        g.previewing = true                                     // the editor is back in front
+        for _ in 0..<5 { frame(2, at: t); t += 0.008 }
+        check("zones: the knock at full lock comes back after a pause", knocks == 2, "\(knocks) knocks")
     }
 
     private static func motorBudget() {

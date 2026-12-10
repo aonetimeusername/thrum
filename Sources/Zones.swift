@@ -465,7 +465,7 @@ final class GameZones {
         lock.lock()
         lastFrame = now
         guard _active || _previewing else {
-            dots = []; levels = [:]; owner = [:]; lastPos = [:]; stick = [:]; steerSide = [:]
+            dots = []; levels = [:]; owner = [:]; lastPos = [:]; stick = [:]; steerSide = [:]; steerAtLock = []
             lock.unlock()
             return
         }
