@@ -780,6 +780,7 @@ enum SelfTest {
         engine.drain()
         let s = engine.stats
         check("haptics: no motor, a pulse fails quietly", s.sent == 0 && s.failed == 1, "sent \(s.sent), failed \(s.failed)")
+        check("haptics: no motor, a pulse looks for one again", looks == 3, "\(looks) looks")
     }
 
     private static func icons() {
@@ -1111,18 +1112,23 @@ enum SelfTest {
         held.calibrate(click: 120, deep: 549)
         held.set = heldSet
         held.setActive(true)
+        var heldPhases: [String] = []
         for force: Float in [60, 130, 340, 200, 60] {
             let end = rec5.now + 0.2
             while rec5.now < end {
                 held.process([Finger(id: 1, state: 4, x: 0.75, y: 0.25, size: 1, pressure: force)], at: rec5.now, surface: surface)
                 held.tick(at: rec5.now); rec5.now += 0.004
             }
+            let leftNow = rec5.buttons.last { $0.0 == .left }?.1 ?? false
+            let rightNow = rec5.buttons.last { $0.0 == .right }?.1 ?? false
+            heldPhases.append((leftNow ? "L" : "-") + (rightNow ? "R" : "-"))
         }
         held.setActive(false)
         let heldLefts = rec5.buttons.filter { $0.0 == .left }.map(\.1)
         let heldRights = rec5.buttons.filter { $0.0 == .right }.map(\.1)
         check("zones: with the pointer held, a two-click zone still gives the light click",
-              heldLefts == [true, false] && heldRights == [true, false], "left \(heldLefts), right \(heldRights)")
+              heldLefts == [true, false] && heldRights == [true, false] && heldPhases == ["--", "L-", "LR", "L-", "--"],
+              "left \(heldLefts), right \(heldRights), by force \(heldPhases)")
         // Platformer: a key goes down at the click-ish force, not before, and up when let off.
         let plat = GameZones()
         let rec3 = ZoneRecorder()
