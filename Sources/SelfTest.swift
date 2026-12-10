@@ -30,6 +30,7 @@ enum SelfTest {
         zonesPreviewDebt()
         zonesZeroStart()
         zonesSwitchOffRace()
+        zonesHotkey()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1266,6 +1267,21 @@ enum SelfTest {
         let a = UInt16(kVK_ANSI_A)
         let events = r.log.filter { $0.code == a }.map { $0.down ? "down" : "up" }
         check(name, events.last == "up" && !g.holdsSomething, "\(events)")
+    }
+
+    /// ⌃⌥G works with Caps Lock on, but not on key repeat or with ⌘ or ⇧ held as well.
+    private static func zonesHotkey() {
+        func hotkey(_ flags: NSEvent.ModifierFlags, repeating: Bool = false) -> Bool {
+            guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                           context: nil, characters: "g", charactersIgnoringModifiers: "g",
+                                           isARepeat: repeating, keyCode: UInt16(kVK_ANSI_G)) else { return false }
+            return AppModel.isZonesHotkey(e)
+        }
+        let plain = hotkey([.control, .option]), caps = hotkey([.control, .option, .capsLock])
+        let repeated = hotkey([.control, .option], repeating: true)
+        let more = hotkey([.control, .option, .command]) || hotkey([.control, .option, .shift])
+        check("zones: ⌃⌥G works, with Caps Lock on too", plain && caps, "plain \(plain), Caps Lock \(caps)")
+        check("zones: ⌃⌥G ignores key repeat and extra modifiers", !repeated && !more, "repeat \(repeated), with ⌘ or ⇧ \(more)")
     }
 
     private static func motorBudget() {

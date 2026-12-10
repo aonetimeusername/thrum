@@ -186,6 +186,13 @@ final class AppModel: ObservableObject {
         HapticEngine.shared.gameMode = on
     }
 
+    /// The key that remembers or forgets the game in front: ⌃⌥G. Caps Lock doesn't count, and a held key's
+    /// repeats are ignored (each one would remember and forget the game again).
+    static func isZonesHotkey(_ e: NSEvent) -> Bool {
+        !e.isARepeat && e.keyCode == UInt16(kVK_ANSI_G)
+            && e.modifierFlags.intersection([.command, .control, .option, .shift]) == [.control, .option]
+    }
+
     /// ⌃⌥G: add the app in front to the zone games, or take it off.
     func toggleZonesHere() {
         guard enabled, zonesOn, let app = NSWorkspace.shared.frontmostApplication,
@@ -341,11 +348,8 @@ final class AppModel: ObservableObject {
             GameZones.shared.setActive(false)
             PointerHold.shared.stop()
         }
-        let hotkey: (NSEvent) -> Bool = { e in
-            e.keyCode == UInt16(kVK_ANSI_G) && e.modifierFlags.intersection(.deviceIndependentFlagsMask) == [.control, .option]
-        }
         NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            if hotkey(e) { DispatchQueue.main.async { self?.toggleZonesHere() } }
+            if AppModel.isZonesHotkey(e) { DispatchQueue.main.async { self?.toggleZonesHere() } }
         }
         TouchMonitor.shared.start()
         input.start()
