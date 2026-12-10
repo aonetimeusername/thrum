@@ -24,9 +24,12 @@ struct PanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+                .padding(.trailing, 14)
             if scrolls {
                 ScrollView(.vertical) {
                     effects
+                        // Keep overlay scrollers in the panel margin, clear of the controls.
+                        .padding(.trailing, 14)
                         .background(GeometryReader { g in Color.clear.preference(key: HeightKey.self, value: g.size.height) })
                 }
                 .scrollIndicators(.automatic)
@@ -34,10 +37,12 @@ struct PanelView: View {
                 .onPreferenceChange(HeightKey.self) { contentHeight = $0 }
             } else {
                 effects
+                    .padding(.trailing, 14)
             }
             footer
+                .padding(.trailing, 14)
         }
-        .padding(14)
+        .padding([.leading, .vertical], 14)
         .frame(width: 368)
         .tint(Brand.accent)
     }
