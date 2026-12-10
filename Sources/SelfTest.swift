@@ -28,6 +28,7 @@ enum SelfTest {
         press()
         zones()
         zonesPreviewDebt()
+        zonesZeroStart()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1206,6 +1207,29 @@ enum SelfTest {
         g.setActive(false)
         check("zones: moving over the camera with the zones off doesn't jerk it when they come on", abs(r.moved.x) < 1,
               String(format: "dx %.0f", r.moved.x))
+    }
+
+    /// A key or button zone with its start at 0 % presses nothing while no finger is on the pad.
+    private static func zonesZeroStart() {
+        var set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        set.zones[0].action = .leftClick
+        for i in set.zones.indices { set.zones[i].start = 0 }
+        let g = GameZones()
+        let r = ZoneRecorder()
+        var felt = 0
+        g.output = r; g.player = { _, _ in felt += 1 }; g.usesTimer = false
+        g.calibrate(click: 120, deep: 549)
+        g.set = set
+        g.setActive(true)
+        for _ in 0..<50 { g.tick(at: r.now); r.now += 0.004 }
+        check("zones: a key or button zone at 0 % presses nothing without a finger", r.log.isEmpty && r.buttons.isEmpty && felt == 0,
+              "\(r.log.count) key events, \(r.buttons.count) clicks, \(felt) ticks felt")
+        for _ in 0..<10 {
+            g.process([Finger(id: 1, state: 4, x: 0.5, y: 0.5, size: 1, pressure: 100)], at: r.now, surface: surface)
+            g.tick(at: r.now); r.now += 0.004
+        }
+        check("zones: a light press on a 0 % key zone still presses it", r.log.contains { $0.code == UInt16(kVK_Space) && $0.down })
+        g.setActive(false)
     }
 
     private static func motorBudget() {

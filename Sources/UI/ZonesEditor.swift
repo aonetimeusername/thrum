@@ -328,7 +328,7 @@ struct ZoneInspector: View {
                     Text(zone.action.isPedal ? tr("Force: starts and full", "Сила: начало и в пол")
                                              : tr("Force to press", "С какой силы срабатывает"))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
-                    ValueSlider(title: tr("Start", "Начало"), value: $zone.start, range: 0...0.6, format: "%.0f%%", scale: 100, labelWidth: 56)
+                    ValueSlider(title: tr("Start", "Начало"), value: $zone.start, range: 0.02...0.6, format: "%.0f%%", scale: 100, labelWidth: 56)
                     if zone.action.isPedal {
                         ValueSlider(title: tr("Full", "В пол"), value: $zone.full, range: 0.15...1, format: "%.0f%%", scale: 100, labelWidth: 56)
                     }

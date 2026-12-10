@@ -649,9 +649,11 @@ final class GameZones {
         if first { player(.tick, 0.9) }
     }
 
-    /// A button zone goes down at its start and up a little below it.
+    /// A button zone goes down at its start and up a little below it. A start of 0 would count "no finger"
+    /// as pressed and flip the key every tick, so the start is never below 2 % (older saved sets included).
     private func latch(_ id: UUID, _ travel: Double, start: Double) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        let start = max(0.02, start)
         let on = latched.contains(id) ? travel > max(0.01, start - 0.04) : travel >= start
         if on { latched.insert(id) } else { latched.remove(id); ticked.remove(id) }
         return on
