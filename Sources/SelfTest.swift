@@ -13,6 +13,7 @@ enum SelfTest {
 
     static func run() -> Int32 {
         Log.echo = false
+        Log.toFile = false
         gestures()
         desktops()
         scrollEnd()
