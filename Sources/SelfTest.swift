@@ -737,6 +737,25 @@ enum SelfTest {
         } else {
             check("actuator device present", true, devices.map(\.description).joined(separator: "; "))
         }
+        noMotor()
+    }
+
+    /// A Mac without a Force Touch motor (a Mac mini with a mouse, a Magic Trackpad still off at login or after
+    /// sleep): starting the engine, waking it and asking for a pulse must come back, not crash. Never touches the
+    /// real motor: the engine gets an empty device list.
+    private static func noMotor() {
+        var looks = 0
+        let engine = HapticEngine(devices: { looks += 1; return [] })
+        engine.start()
+        engine.drain()
+        check("haptics: no motor, start comes back after one look", looks == 1, "\(looks) looks")
+        engine.reset()
+        engine.drain()
+        check("haptics: no motor, waking comes back after one more look", looks == 2, "\(looks) looks")
+        engine.playNow(.tick, strength: 1)
+        engine.drain()
+        let s = engine.stats
+        check("haptics: no motor, a pulse fails quietly", s.sent == 0 && s.failed == 1, "sent \(s.sent), failed \(s.failed)")
     }
 
     private static func icons() {

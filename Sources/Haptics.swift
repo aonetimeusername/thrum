@@ -118,9 +118,15 @@ final class HapticEngine {
     /// When the last pulse went out the usual way (the force reading shakes for a moment after one).
     var lastPulseAt: Double { lock.lock(); defer { lock.unlock() }; return lastPulse }
     private(set) var deviceDescription = ""
+    /// Lists the Force Touch motors; the self-test passes its own list.
+    private let listDevices: () -> [MT.ActuatorDevice]
+
+    init(devices: @escaping () -> [MT.ActuatorDevice] = MT.actuatorDevices) {
+        listDevices = devices
+    }
 
     /// Checked once: the UI asks on every redraw.
-    lazy var isAvailable: Bool = MT.hapticsAvailable && !MT.actuatorDevices().isEmpty
+    lazy var isAvailable: Bool = MT.hapticsAvailable && !listDevices().isEmpty
 
     func start() {
         queue.async { self.prepare() }
@@ -203,17 +209,26 @@ final class HapticEngine {
             Log.write("haptics: MultitouchSupport functions are missing, haptics disabled")
             return
         }
-        if device == nil {
-            device = MT.actuatorDevices().first
-            deviceDescription = device?.description ?? ""
-            Log.write("haptics: device \(deviceDescription.isEmpty ? "none" : deviceDescription)")
-        }
-        _ = openIfNeeded()
+        if device == nil { lookForDevice(logAlways: true) }
+        if device != nil { _ = openIfNeeded() }
+    }
+
+    /// No motor (no Force Touch trackpad, or a Magic Trackpad not connected yet) is a normal answer: the
+    /// next pulse looks again. Logs at start and wake, otherwise only when the answer changes.
+    private func lookForDevice(logAlways: Bool) {
+        device = listDevices().first
+        let found = device?.description ?? ""
+        if logAlways || found != deviceDescription { Log.write("haptics: device \(found.isEmpty ? "none" : found)") }
+        deviceDescription = found
     }
 
     private func openIfNeeded() -> Bool {
         if opened, actuator != nil { return true }
-        if device == nil { prepare(); if device == nil { return false } }
+        if device == nil {
+            guard MT.hapticsAvailable else { return false }
+            lookForDevice(logAlways: false)
+            if device == nil { return false }
+        }
         if actuator == nil {
             actuator = MT.actuatorCreate!(device!.id)
             if actuator == nil {
