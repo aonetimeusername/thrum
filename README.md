@@ -15,6 +15,7 @@ There is a motor under your MacBook's trackpad. It fakes the click you feel when
 | Effect | What happens |
 |---|---|
 | **Scroll** | A fine tick every 50 points of scrolling, like a wheel with notches. The spacing is adjustable. When the page can't go any further, the ticks stop and you feel one knock, the way a wheel hits its end (in Chrome and Electron apps about a second later, because they report the page's position late). Momentum scrolling goes quiet once your finger leaves the glass. |
+| **Two-finger tap** | One light pulse when you lift after a short, stationary two-finger tap. Off by default. |
 | **Pinch & rotate** | A detent every 12 % of zoom and every 15° of rotation. Thrum reads the raw finger positions, so it works in any app. |
 | **Swipes** | One thump once a three- or four-finger swipe has travelled about 22 mm, roughly where macOS switches desktops or opens Mission Control. On the last desktop you get a knock instead, because there is nowhere to go. Swipes you have switched off in Trackpad settings stay silent. |
 | **Screen edges** | A knock when the pointer runs into an edge that has no other display behind it, and a heavier one in the corners. |

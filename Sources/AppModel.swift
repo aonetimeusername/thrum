@@ -50,6 +50,8 @@ final class AppModel: ObservableObject {
     @Published var scrollStrength: Double { didSet { save(scrollStrength, "scrollStrength") } }
     @Published var scrollStopAtEnd: Bool { didSet { save(scrollStopAtEnd, "scrollStopAtEnd"); if scrollStopAtEnd && persist && started && !accessibilityGranted { askForAccessibility() } } }
 
+    @Published var tapOn: Bool { didSet { save(tapOn, "tapOn") } }
+    @Published var tapStrength: Double { didSet { save(tapStrength, "tapStrength") } }
     @Published var zoomOn: Bool { didSet { save(zoomOn, "zoomOn") } }
     @Published var zoomStrength: Double { didSet { save(zoomStrength, "zoomStrength") } }
 
@@ -129,6 +131,8 @@ final class AppModel: ObservableObject {
         scrollStep = double("scrollStep", 50)
         scrollStrength = double("scrollStrength", 0.8)
         scrollStopAtEnd = bool("scrollStopAtEnd", true)
+        tapOn = bool("tapOn", false)
+        tapStrength = double("tapStrength", 0.9)
         zoomOn = bool("zoomOn", true)
         zoomStrength = double("zoomStrength", 0.9)
         swipeOn = bool("swipeOn", true)
@@ -218,6 +222,7 @@ final class AppModel: ObservableObject {
         showUncorkCard = false
         enabled = true; masterStrength = 1.0; requireTouch = true
         scrollOn = true; scrollStep = 50; scrollStrength = 0.8; scrollStopAtEnd = true
+        tapOn = false; tapStrength = 0.9
         zoomOn = true; zoomStrength = 0.9
         swipeOn = true; swipeStrength = 1.0
         edgesOn = true; edgesStrength = 1.0
@@ -260,6 +265,8 @@ final class AppModel: ObservableObject {
         input.pressure.strength = pressStrength
         input.pressure.steps = Int(pressSteps.rounded())
 
+        gestures.tapEnabled = tapOn
+        gestures.tapStrength = tapStrength
         gestures.zoomEnabled = zoomOn
         gestures.zoomStrength = zoomStrength
         gestures.swipeEnabled = swipeOn

@@ -120,6 +120,10 @@ struct PanelView: View {
                     }
                 }
             }
+            FeatureRow(symbol: "hand.tap", color: Brand.pinch, title: tr("Two-finger tap", "Касание двумя пальцами"),
+                       subtitle: tr("A light pulse as you lift your fingers", "Лёгкий отклик, когда вы поднимаете пальцы"), isOn: $model.tapOn) {
+                ValueSlider(title: tr("Strength", "Сила"), value: $model.tapStrength, range: 0.2...2, format: "×%.1f")
+            }
             FeatureRow(symbol: "arrow.up.left.and.arrow.down.right", color: Brand.pinch, title: tr("Pinch & rotate", "Зум и поворот"),
                        subtitle: tr("Detents while you zoom or turn", "Щелчки при щипке и повороте"), isOn: $model.zoomOn) {
                 ValueSlider(title: tr("Strength", "Сила"), value: $model.zoomStrength, range: 0.2...2, format: "×%.1f")
