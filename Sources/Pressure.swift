@@ -30,6 +30,9 @@ final class PressureEffect {
     var player: (Waveform, Double) -> Void = { HapticEngine.shared.play($0, strength: $1) }
     /// A new deep-click threshold was learned (to save it).
     var onDeepLearned: ((Float) -> Void)?
+    /// Off while the game zones are on: most clicks then are the zones' own, sent below the real click, and
+    /// learning from them would pull the threshold lower with every one.
+    var learnsClicks = true
 
     static let defaultClick: Float = 130
     /// Force at a click below this is a tap-to-click, not a press.
@@ -205,7 +208,7 @@ final class PressureEffect {
     func noteClick(at now: Double) {
         lock.lock(); defer { lock.unlock() }
         if pending?.pre == true { pending = nil }
-        guard now - lastFrameAt < 0.03, _force >= Self.minClick else { return }
+        guard learnsClicks, now - lastFrameAt < 0.03, _force >= Self.minClick else { return }
         clickForces.append(_force)
         if clickForces.count > 15 { clickForces.removeFirst() }
     }

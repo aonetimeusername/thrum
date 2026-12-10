@@ -181,6 +181,7 @@ final class AppModel: ObservableObject {
         guard on != GameZones.shared.isActive else { return }
         GameZones.shared.setActive(on)
         input.pressure.enabled = enabled && pressOn && PressureEffect.forceSupported && !on
+        input.pressure.learnsClicks = !on
         if on && zoneSet.holdsPointer { PointerHold.shared.start() } else { PointerHold.shared.stop() }
         TextureStream.shared.recipe = on ? .fine : sandGrain.recipe
         HapticEngine.shared.gameMode = on

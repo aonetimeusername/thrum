@@ -926,6 +926,16 @@ enum SelfTest {
         }
         check("press: click threshold learned from clicks, taps ignored", (124...140).contains(e.clickThreshold) && e.clickSamples == 7,
               "\(e.clickThreshold) from \(e.clickSamples)")
+        // While the game zones are on, clicks teach nothing: most are the zones' own, sent below the real click,
+        // and each would pull the threshold lower.
+        e = PressureEffect()
+        e.learnsClicks = false
+        for force: Float in [100, 104, 108] {
+            let at = run(e, [(force, 60)], from: t)
+            e.noteClick(at: at - 1.0 / 120)
+            t = at + 1
+        }
+        check("press: clicks while the game zones are on teach nothing", e.clickSamples == 0, "\(e.clickSamples) samples")
 
         // Sand: at the usual pointing force nothing changes; pressing harder makes it stronger.
         let s = SandTexture(); s.enabled = true; s.density = 1.5; s.strength = 1; s.pressureCoupling = 0.5
