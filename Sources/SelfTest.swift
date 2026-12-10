@@ -29,6 +29,7 @@ enum SelfTest {
         zones()
         zonesPreviewDebt()
         zonesZeroStart()
+        zonesSwitchOffRace()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1230,6 +1231,41 @@ enum SelfTest {
         }
         check("zones: a light press on a 0 % key zone still presses it", r.log.contains { $0.code == UInt16(kVK_Space) && $0.down })
         g.setActive(false)
+    }
+
+    /// Switching the zones off while a tick is half way through must still leave nothing pressed.
+    private static func zonesSwitchOffRace() {
+        let g = GameZones()
+        let r = ZoneRecorder()
+        g.output = r; g.player = { _, _ in }
+        g.calibrate(click: 120, deep: 549)
+        g.set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        let inTick = DispatchSemaphore(value: 0), goOn = DispatchSemaphore(value: 0)
+        var paused = false
+        // Holds the first tick that finds a key already down, so the switch-off lands in the middle of it.
+        g.midTick = { [unowned g] in
+            guard !paused, g.holdsSomething else { return }
+            paused = true
+            inTick.signal()
+            _ = goOn.wait(timeout: .now() + 1)
+        }
+        g.setActive(true)   // the real 4 ms clock on the zones queue; the output is only recorded
+        g.process([Finger(id: 1, state: 4, x: 0.15, y: 0.5, size: 1, pressure: 125)], at: CACurrentMediaTime(), surface: surface)
+        let name = "zones: switching off during a tick leaves no key down"
+        guard inTick.wait(timeout: .now() + 1) == .success else {
+            g.setActive(false)
+            check(name, false, "the key never went down")
+            return
+        }
+        let off = DispatchGroup()
+        DispatchQueue.global().async(group: off) { g.setActive(false) }
+        usleep(50_000)
+        goOn.signal()
+        _ = off.wait(timeout: .now() + 2)
+        usleep(50_000)      // the tick that was let go finishes (nothing waits for it before the fix)
+        let a = UInt16(kVK_ANSI_A)
+        let events = r.log.filter { $0.code == a }.map { $0.down ? "down" : "up" }
+        check(name, events.last == "up" && !g.holdsSomething, "\(events)")
     }
 
     private static func motorBudget() {

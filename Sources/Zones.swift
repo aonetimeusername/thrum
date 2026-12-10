@@ -372,6 +372,8 @@ final class GameZones {
     var onActiveChanged: ((Bool) -> Void)?
     /// Runs its own 4 ms output clock; the self-test turns it off and drives `tick` itself.
     var usesTimer = true
+    /// Self-test only: runs inside a tick after it has read the state and before it sends anything.
+    var midTick: (() -> Void)?
 
     private let lock = NSLock()
     private var _set = ZoneSet.standard
@@ -405,7 +407,15 @@ final class GameZones {
         if changed && on { _counters.activations += 1 }
         lock.unlock()
         guard changed else { return }
-        if on { if usesTimer { startTimer() } } else { stopTimer(); releaseAll() }
+        if on {
+            if usesTimer { startTimer() }
+        } else {
+            stopTimer()
+            // A tick already running read "on" before this and may still press a key: let it finish first,
+            // so the release below is the last word. Nothing on the zones queue ever waits for the caller.
+            queue.sync {}
+            releaseAll()
+        }
         onActiveChanged?(on)
         if usesTimer { Log.write("zones: \(on ? "on" : "off") (\(set.preset))") }
     }
@@ -562,6 +572,7 @@ final class GameZones {
         let clickAt = clickTravel
         lock.unlock()
         guard active else { return }
+        midTick?()
         var moveX = 0.0, moveY = 0.0
 
         var wantKeys: [UInt16: Double] = [:]
