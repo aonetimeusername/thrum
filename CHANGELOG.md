@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.3 (10 December 2026)
+
+- No more crash on a Mac without a Force Touch trackpad. Since 1.0 Thrum quit at launch there; now it starts and its panel says it found no Force Touch trackpad. The same crash could hit a desktop Mac whose Magic Trackpad wasn't connected yet when Thrum started or woke from sleep.
+- The game zones editor shows your fingers and plays the steering's feel only while its window is in front. In 1.1.2 it kept going behind other apps and when minimized, so with the Racing set you felt the steering's knock when sliding a finger sideways on the top half of the trackpad, in any app and even with Thrum switched off.
+- Turning the zones on no longer jerks a camera that moves like a mouse by everything your finger did there while the editor was open.
+- A Key, Left click or Right click zone with Start at 0 % kept pressing and letting go by itself while the game was in front. These now start at 2 % at least, and a set saved with 0 % works as 2 %. Gas and brake can still start at 0 %.
+- When the set holds the pointer still, a Light / deep click zone now presses the left button itself on the click. Before, only the deep click got through.
+- Switching away from a game at the wrong moment could leave a key or mouse button held down. Now the zones finish the step they are in and then let go of everything.
+- ⌃⌥G works with Caps Lock on, and holding it down no longer remembers and forgets the game over and over.
+- With "Straight is: zone middle", the knock at full lock no longer goes missing after you switch away from the game and come back.
+- While the game zones are on, Thrum stops learning how hard you click, so the zones' own clicks can't pull that lower.
+- If you take Accessibility away while a page is at its end, the ticks come back within a couple of seconds instead of staying quiet until access returns.
+
 ## 1.1.2 (8 December 2026)
 
 - Finishes the 1.1.1 fix. Uncork runs a game it has no name for yet from Steam's own loader, and 1.1.1 looked at the loader's name before the game's .exe, so such a game and Steam still shared one identity. Now the Windows .exe comes first and the loader's name only when there is no .exe. A Steam entry remembered in 1.1.1 is forgotten.
