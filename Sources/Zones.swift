@@ -488,7 +488,9 @@ final class GameZones {
                 if z.isStick {
                     let r = max(4, z.fullLockMM)
                     newStick[z.id] = (max(-1, min(1, (x - land.x0) * width / r)), max(-1, min(1, (yTop - land.y0) * height / r)))
-                } else if let p = lastPos[f.id] {
+                } else if _active, let p = lastPos[f.id] {
+                    // Only while the zones are on: movement made with them off (the editor open, other apps)
+                    // would otherwise go out all at once on the first tick after they come on.
                     let m = pendingMove[z.id] ?? (0, 0)
                     pendingMove[z.id] = (m.dx + (x - p.x) * width, m.dy + (yTop - p.y) * height)
                 }

@@ -27,6 +27,7 @@ enum SelfTest {
         sand()
         press()
         zones()
+        zonesPreviewDebt()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1184,6 +1185,28 @@ enum SelfTest {
               && !ZoneApp.isWine("win.uncork.game.730"))
     }
 
+
+    /// Moving a finger over the camera while the zones are off (the editor open) sends nothing when they come on.
+    private static func zonesPreviewDebt() {
+        let g = GameZones()
+        let r = ZoneRecorder()
+        g.output = r; g.player = { _, _ in }; g.usesTimer = false
+        g.calibrate(click: 120, deep: 549)
+        g.set = ZoneSet.presets.first { $0.id == "action" }!.make()
+        g.previewing = true
+        let thirtyMM = Float(30 / surface.width)
+        for i in 0...40 {
+            g.process([Finger(id: 1, state: 4, x: 0.3 + thirtyMM * Float(i) / 40, y: 0.8, size: 1, pressure: 60)], at: r.now, surface: surface)
+            r.now += 0.008
+        }
+        g.previewing = false
+        g.setActive(true)
+        g.process([Finger(id: 1, state: 4, x: 0.3 + thirtyMM, y: 0.8, size: 1, pressure: 60)], at: r.now, surface: surface)
+        g.tick(at: r.now)
+        g.setActive(false)
+        check("zones: moving over the camera with the zones off doesn't jerk it when they come on", abs(r.moved.x) < 1,
+              String(format: "dx %.0f", r.moved.x))
+    }
 
     private static func motorBudget() {
         var b = TextureStream.MotorBudget()
