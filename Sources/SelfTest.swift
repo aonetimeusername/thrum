@@ -33,6 +33,7 @@ enum SelfTest {
         zonesHotkey()
         zonesEditorPreview()
         zonesLockKnockAfterPause()
+        zonesStartRange()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1377,6 +1378,14 @@ enum SelfTest {
         g.previewing = true                                     // the editor is back in front
         for _ in 0..<5 { frame(2, at: t); t += 0.008 }
         check("zones: the knock at full lock comes back after a pause", knocks == 2, "\(knocks) knocks")
+    }
+
+    /// The Start slider: pedals may start at 0 %, keys and buttons from 2 % (at 0 no finger would count as pressed).
+    private static func zonesStartRange() {
+        let pedals = [ZoneAction.gas, .brake].map { $0.startRange.lowerBound }
+        let buttons = [ZoneAction.key, .leftClick, .rightClick].map { $0.startRange.lowerBound }
+        check("zones: pedals may start at 0 %, keys and buttons from 2 %", pedals == [0, 0] && buttons == [0.02, 0.02, 0.02],
+              "pedals \(pedals), keys and buttons \(buttons)")
     }
 
     private static func motorBudget() {

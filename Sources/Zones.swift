@@ -36,6 +36,8 @@ enum ZoneAction: String, Codable, CaseIterable, Identifiable {
     }
     /// Force sets how much, not just on/off.
     var isPedal: Bool { self == .gas || self == .brake }
+    /// The Start slider's range. A key or a button can't start at 0: no finger at all would count as pressed.
+    var startRange: ClosedRange<Double> { isPedal ? 0...0.6 : 0.02...0.6 }
     var usesKey: Bool { self == .gas || self == .brake || self == .key || self == .steer }
 }
 
