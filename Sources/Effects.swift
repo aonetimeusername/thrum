@@ -126,6 +126,13 @@ final class ScrollEffect {
 /// The system's own reading of the hand has a veto: if it is moving the pointer or scrolling
 /// right now, the fingers are pointing/scrolling (often with a resting thumb), not pinching or swiping.
 final class GestureEffect {
+    var tapEnabled = false
+    var tapStrength = 0.9
+    private(set) var tapTicks = 0
+    private var tapStart: Double?
+    private var tapOrigins: [Int32: CGPoint] = [:]
+    private var sawTapPair = false
+    private var tapCancelled = false
     var zoomEnabled = true
     var zoomStrength = 0.9
     var swipeEnabled = true
@@ -160,12 +167,45 @@ final class GestureEffect {
     private var lastMultiFinger = 0.0
 
     func process(_ fingers: [Finger], now: Double, surface: CGSize, play: Bool = true) {
+        processTap(fingers, now: now, surface: surface, play: play)
         processPair(fingers, now: now, surface: surface, play: play)
         processSwipe(fingers, now: now, surface: surface, play: play)
     }
 
     private func point(_ f: Finger, _ surface: CGSize) -> CGPoint {
         CGPoint(x: Double(f.x) * surface.width, y: Double(f.y) * surface.height)
+    }
+
+    private func processTap(_ fingers: [Finger], now: Double, surface: CGSize, play: Bool) {
+        if fingers.isEmpty {
+            if tapEnabled, !tapCancelled, sawTapPair, let start = tapStart, now - start <= 0.22 {
+                tapTicks += 1
+                if play { HapticEngine.shared.play(.tap, strength: tapStrength) }
+            }
+            tapStart = nil
+            tapOrigins.removeAll(keepingCapacity: true)
+            sawTapPair = false
+            tapCancelled = false
+            return
+        }
+        guard !tapCancelled else { return }
+        let start = tapStart ?? now
+        tapStart = start
+        guard tapEnabled, now - start <= 0.22, fingers.count <= 2 else {
+            tapCancelled = true
+            return
+        }
+        for finger in fingers {
+            let position = point(finger, surface)
+            let origin = tapOrigins[finger.id, default: position]
+            tapOrigins[finger.id] = origin
+            if tapOrigins.count > 2 || hypot(position.x - origin.x, position.y - origin.y) > 2 ||
+                finger.pressure >= PressureEffect.defaultClick {
+                tapCancelled = true
+                return
+            }
+        }
+        if fingers.count == 2 { sawTapPair = true }
     }
 
     private func processPair(_ fingers: [Finger], now: Double, surface: CGSize, play: Bool) {

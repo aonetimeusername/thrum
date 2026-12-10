@@ -24,9 +24,12 @@ struct PanelView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+                .padding(.trailing, 14)
             if scrolls {
                 ScrollView(.vertical) {
                     effects
+                        // Keep overlay scrollers in the panel margin, clear of the controls.
+                        .padding(.trailing, 14)
                         .background(GeometryReader { g in Color.clear.preference(key: HeightKey.self, value: g.size.height) })
                 }
                 .scrollIndicators(.automatic)
@@ -34,10 +37,12 @@ struct PanelView: View {
                 .onPreferenceChange(HeightKey.self) { contentHeight = $0 }
             } else {
                 effects
+                    .padding(.trailing, 14)
             }
             footer
+                .padding(.trailing, 14)
         }
-        .padding(14)
+        .padding([.leading, .vertical], 14)
         .frame(width: 368)
         .tint(Brand.accent)
     }
@@ -119,6 +124,10 @@ struct PanelView: View {
                             .controlSize(.mini)
                     }
                 }
+            }
+            FeatureRow(symbol: "hand.tap", color: Brand.pinch, title: tr("Two-finger tap", "Касание двумя пальцами"),
+                       subtitle: tr("A light pulse as you lift your fingers", "Лёгкий отклик, когда вы поднимаете пальцы"), isOn: $model.tapOn) {
+                ValueSlider(title: tr("Strength", "Сила"), value: $model.tapStrength, range: 0.2...2, format: "×%.1f")
             }
             FeatureRow(symbol: "arrow.up.left.and.arrow.down.right", color: Brand.pinch, title: tr("Pinch & rotate", "Зум и поворот"),
                        subtitle: tr("Detents while you zoom or turn", "Щелчки при щипке и повороте"), isOn: $model.zoomOn) {

@@ -49,6 +49,28 @@ enum SelfTest {
     }
 
     private static func gestures() {
+        let tap = GestureEffect()
+        let a = finger(1, 45, 40), b = finger(2, 65, 40)
+        func trace(_ frames: [[Finger]], spacing: Double = 0.02) {
+            for (i, frame) in frames.enumerated() {
+                tap.process(frame, now: Double(i) * spacing, surface: surface, play: false)
+            }
+        }
+        trace([[a, b], []])
+        check("two-finger tap is opt-in", tap.tapTicks == 0)
+        tap.tapEnabled = true
+        trace([[a], [a, b], [b], [], []])
+        trace([[a, b], []])
+        check("staggered and simultaneous lifts give one pulse each", tap.tapTicks == 2)
+        trace([[a], []])
+        trace([[a, b], []], spacing: 0.4)
+        trace([[a, b], [a, finger(2, 69, 40)], [a, b], []])
+        trace([[a, b, finger(3, 80, 40)], [a, b], []])
+        var pressed = b
+        pressed.pressure = PressureEffect.defaultClick
+        trace([[a, pressed], []])
+        check("single taps, holds, travel, extra fingers and firm presses stay quiet", tap.tapTicks == 2)
+
         let cx = 62.4, cy = 38.4
 
         var g = GestureEffect()
