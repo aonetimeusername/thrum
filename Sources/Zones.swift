@@ -570,6 +570,7 @@ final class GameZones {
         lastTick = now
         let deepTravel = 1.0
         let clickAt = clickTravel
+        let holds = _set.holdsPointer
         lock.unlock()
         guard active else { return }
         midTick?()
@@ -622,7 +623,10 @@ final class GameZones {
                 let b: CGMouseButton = z.action == .leftClick ? .left : .right
                 wantButtons[b] = (wantButtons[b] ?? false) || on
             case .twoStage:
-                // The light click is the trackpad's own; the deep one is the right button.
+                // The light click is the trackpad's own, unless the pointer is held: then macOS never gets it, so
+                // the zone presses the left button itself at the click. The deep one is the right button.
+                let light = holds && latch(z.id, v, start: clickAt)
+                wantButtons[.left] = (wantButtons[.left] ?? false) || light
                 let on = deepLatch(z.id, v, deep: deepTravel)
                 wantButtons[.right] = (wantButtons[.right] ?? false) || on
             }

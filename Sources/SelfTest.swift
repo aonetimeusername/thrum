@@ -1070,6 +1070,30 @@ enum SelfTest {
         shooter.setActive(false)
         let rights = rec2.buttons.filter { $0.0 == .right }.map(\.1)
         check("zones: deep click presses and releases the right button", rights == [true, false], "\(rights)")
+        let shooterLefts = rec2.buttons.filter { $0.0 == .left }.map(\.1)
+        check("zones: with the pointer free, the light click stays the trackpad's own", shooterLefts.isEmpty, "\(shooterLefts)")
+        // With the pointer held (Racing holds it), macOS never gets the trackpad's own click: a two-click zone
+        // presses the left button itself at the click, and the deep click adds the right one.
+        var heldSet = ZoneSet.presets[0].make()
+        heldSet.zones[2].action = .twoStage
+        let held = GameZones()
+        let rec5 = ZoneRecorder()
+        held.output = rec5; held.player = { _, _ in }; held.usesTimer = false
+        held.calibrate(click: 120, deep: 549)
+        held.set = heldSet
+        held.setActive(true)
+        for force: Float in [60, 130, 340, 200, 60] {
+            let end = rec5.now + 0.2
+            while rec5.now < end {
+                held.process([Finger(id: 1, state: 4, x: 0.75, y: 0.25, size: 1, pressure: force)], at: rec5.now, surface: surface)
+                held.tick(at: rec5.now); rec5.now += 0.004
+            }
+        }
+        held.setActive(false)
+        let heldLefts = rec5.buttons.filter { $0.0 == .left }.map(\.1)
+        let heldRights = rec5.buttons.filter { $0.0 == .right }.map(\.1)
+        check("zones: with the pointer held, a two-click zone still gives the light click",
+              heldLefts == [true, false] && heldRights == [true, false], "left \(heldLefts), right \(heldRights)")
         // Platformer: a key goes down at the click-ish force, not before, and up when let off.
         let plat = GameZones()
         let rec3 = ZoneRecorder()
