@@ -39,6 +39,8 @@ final class ScrollMotionProbe {
     static let turnAround = 12.0
     /// For --selftest, which runs without Accessibility access.
     var assumeTrusted = false
+    /// The system's answer; the self-test stands in its own.
+    var trustCheck: () -> Bool = { AXIsProcessTrusted() }
 
     /// Where the content under the pointer ends, read from the page's structure (lock). At the start
     /// of a gesture the page is settled, so this answers before the first tick, even in Chromium,
@@ -157,7 +159,12 @@ final class ScrollMotionProbe {
 
     private func checkTrust(_ now: Double) -> Bool {
         if assumeTrusted { return true }
-        if !trusted || now - trustCheckedAt > 2 { trusted = AXIsProcessTrusted(); trustCheckedAt = now }
+        if !trusted || now - trustCheckedAt > 2 { trusted = trustCheck(); trustCheckedAt = now }
+        if !trusted {
+            // Without access nothing updates the verdict, so the last one must not stay: a page end would
+            // otherwise keep scrolling quiet for the rest of the session.
+            lock.lock(); state = .unknown; lock.unlock()
+        }
         return trusted
     }
 

@@ -460,6 +460,23 @@ enum SelfTest {
                   stuckAgain == .stuck && p.current != .stuck, "\(stuckAgain) → \(p.current)")
         }
 
+        // Accessibility taken away while the last verdict was "the end": nothing can update the verdict without
+        // access, so it must not stay, or scrolling would be quiet for the rest of the session.
+        do {
+            let p = probe(window: window, page())
+            p.assumeTrusted = true
+            var now = 800.0
+            p.began(at: pointer, now: now); p.settle()
+            for _ in 0..<160 { now += 0.01; p.scrolled(dx: 0, dy: -4, at: pointer, now: now); p.settle() }
+            let before = p.current
+            p.assumeTrusted = false
+            p.trustCheck = { false }
+            now += 0.01
+            p.scrolled(dx: 0, dy: -4, at: pointer, now: now)
+            check("scroll: taking Accessibility away at a page end lets the ticks back",
+                  before == .stuck && p.current != .stuck, "\(before) → \(p.current)")
+        }
+
         // Ends read from the page's structure, before any motion: a chat whose list box fills its
         // scroller, with room under the last message for the message box.
         do {
