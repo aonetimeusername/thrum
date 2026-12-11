@@ -456,7 +456,16 @@ final class GameZones {
 
     var set: ZoneSet {
         get { lock.lock(); defer { lock.unlock() }; return _set }
-        set { lock.lock(); if _set != newValue { _set = newValue; owner = [:] }; lock.unlock() }
+        set {
+            lock.lock()
+            let changed = _set != newValue
+            if changed { _set = newValue; owner = [:] }
+            let active = _active
+            lock.unlock()
+            // The old set's zones aren't looked at any more, so what they hold would stay held: let go of all of it
+            // once a tick under way (still on the old set) is done. The new set presses again from the next tick.
+            if changed && active { queue.sync {}; releaseAll() }
+        }
     }
     /// The gas is pressed: wake the texture stream for the engine hum.
     var onHum: (() -> Void)?

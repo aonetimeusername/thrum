@@ -37,6 +37,7 @@ enum SelfTest {
         zonesLockKnockAfterPause()
         zonesStartRange()
         zonesGameToGame()
+        zonesNewSetWhileOn()
         zonesEditorModifiers()
         zonesFrom111()
         zoneAppsClashes()
@@ -1391,6 +1392,27 @@ enum SelfTest {
         check("zones: straight from one remembered game into another lets go of what the first held", pressed && released && !same,
               "A down in the first game \(pressed), let go at the switch \(released), restarts for the same game or from none \(same)")
         g.setActive(false)
+    }
+
+    /// A new zone set while the zones are on lets go of what the old set held: its zones aren't looked at any more.
+    private static func zonesNewSetWhileOn() {
+        let g = GameZones()
+        let r = ZoneRecorder()
+        g.output = r; g.player = { _, _ in }; g.usesTimer = false
+        g.calibrate(click: 120, deep: 549)
+        g.set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        let a = UInt16(kVK_ANSI_A)
+        g.setActive(true)
+        for _ in 0..<10 {
+            g.process([Finger(id: 1, state: 4, x: 0.15, y: 0.5, size: 1, pressure: 125)], at: r.now, surface: surface)
+            g.tick(at: r.now); r.now += 0.004
+        }
+        let pressed = r.log.last(where: { $0.code == a })?.down == true
+        g.set = ZoneSet.presets.first { $0.id == "race" }!.make()
+        let released = r.log.last(where: { $0.code == a })?.down == false
+        g.setActive(false)
+        check("zones: a new set while the zones are on lets go of what the old one held", pressed && released,
+              "A down \(pressed), let go with the new set \(released)")
     }
 
     /// The editor's key field takes Shift and the other modifiers (they come only as flag changes), but not their
