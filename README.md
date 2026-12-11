@@ -25,7 +25,7 @@ There is a motor under your MacBook's trackpad. It fakes the click you feel when
 
 Every effect has its own switch and strength. When no finger is on the trackpad Thrum stays still, because then you would only hear the motor tick instead of feeling it.
 
-The sand keeps the motor busy for as long as the pointer moves, and nobody knows what hours of that do to it. So after ten minutes of sand within half an hour, the grains come half as often until the motor has had a rest.
+The sand keeps the motor busy for as long as the pointer moves, and nobody knows what hours of that do to it. So after ten minutes of sand within half an hour, the grains and the motor's pulses come half as often until the motor has had a rest. Thrum keeps this count only while it runs, so quitting starts it afresh.
 
 ## Game zones
 

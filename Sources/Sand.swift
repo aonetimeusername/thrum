@@ -186,7 +186,8 @@ final class TextureStream {
     }
 
     /// The motor-time limit: nobody knows what hours of grains do to the motor, so after 10 minutes
-    /// of sand within the last 30 the grains come half as often until the window clears.
+    /// of sand within the last 30 the grains and the motor's frames come half as often (`Thinning`) until the
+    /// window clears. It counts time with sand on, not frames sent, and lives in memory: a restart starts it afresh.
     struct MotorBudget {
         static let window = 1800.0, allowance = 600.0
         private var buckets = [Double](repeating: 0, count: 30)
