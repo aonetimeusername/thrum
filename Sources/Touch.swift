@@ -62,7 +62,9 @@ final class TouchMonitor {
     func start() {
         guard !running else { return }
         // Read before the device list: a trackpad turning up in between is then a change to pick up, not a miss.
-        services = MT.multitouchServices() ?? services   // can't be read just now: the last ones known
+        // When the IORegistry can't be read just now, none are known: the next check then opens everything again
+        // and asks again whether there is a Force Touch trackpad, which can't be read just now either.
+        services = MT.multitouchServices() ?? []
         devicesStarted = 0
         guard MT.touchAvailable, let list = MT.deviceCreateList!()?.takeRetainedValue() else {
             if !MT.touchAvailable { Log.write("touch: MultitouchSupport functions are missing") }
