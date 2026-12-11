@@ -974,13 +974,22 @@ enum SelfTest {
         // While the game zones are on, clicks teach nothing: most are the zones' own, sent below the real click,
         // and each would pull the threshold lower.
         e = PressureEffect()
-        e.learnsClicks = false
+        e.setLearnsClicks(false, at: t)
         for force: Float in [100, 104, 108] {
             let at = run(e, [(force, 60)], from: t)
             e.noteClick(at: at - 1.0 / 120)
             t = at + 1
         }
         check("press: clicks while the game zones are on teach nothing", e.clickSamples == 0, "\(e.clickSamples) samples")
+        // Right after the zones go off one of their own clicks may still be on its way: half a second more of nothing.
+        e.setLearnsClicks(true, at: t)
+        var at = run(e, [(150, 60)], from: t + 0.05)
+        e.noteClick(at: at - 1.0 / 120)
+        let tooSoon = e.clickSamples
+        at = run(e, [(150, 60)], from: t + 1)
+        e.noteClick(at: at - 1.0 / 120)
+        check("press: half a second after the game zones go off clicks teach again, not sooner", tooSoon == 0 && e.clickSamples == 1,
+              "\(tooSoon) samples at 50 ms, \(e.clickSamples) at 1 s")
 
         // Sand: at the usual pointing force nothing changes; pressing harder makes it stronger.
         let s = SandTexture(); s.enabled = true; s.density = 1.5; s.strength = 1; s.pressureCoupling = 0.5

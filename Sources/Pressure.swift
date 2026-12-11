@@ -31,8 +31,18 @@ final class PressureEffect {
     /// A new deep-click threshold was learned (to save it).
     var onDeepLearned: ((Float) -> Void)?
     /// Off while the game zones are on: most clicks then are the zones' own, sent below the real click, and
-    /// learning from them would pull the threshold lower with every one.
-    var learnsClicks = true
+    /// learning from them would pull the threshold lower with every one. See `setLearnsClicks`.
+    private(set) var learnsClicks = true
+    private var learnsAgainAt = -Double.infinity
+    /// After the zones go off, a click of theirs may still be on its way to the event monitor.
+    static let learnAgainAfter = 0.5
+
+    /// Click learning stops while the game zones are on and starts again `learnAgainAfter` after they go off.
+    func setLearnsClicks(_ on: Bool, at now: Double) {
+        lock.lock(); defer { lock.unlock() }
+        if on && !learnsClicks { learnsAgainAt = now + Self.learnAgainAfter }
+        learnsClicks = on
+    }
 
     static let defaultClick: Float = 130
     /// Force at a click below this is a tap-to-click, not a press.
@@ -216,7 +226,7 @@ final class PressureEffect {
     func noteClick(at now: Double) {
         lock.lock(); defer { lock.unlock() }
         pending.removeAll { $0.pre }
-        guard learnsClicks, now - lastFrameAt < 0.03, _force >= Self.minClick else { return }
+        guard learnsClicks, now >= learnsAgainAt, now - lastFrameAt < 0.03, _force >= Self.minClick else { return }
         clickForces.append(_force)
         if clickForces.count > 15 { clickForces.removeFirst() }
     }
