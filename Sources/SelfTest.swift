@@ -1742,16 +1742,18 @@ enum SelfTest {
 
         let cx = 62.4, cy = 38.4
         let pinch = GestureEffect()
-        var ticksBefore = 0
+        var ticksBefore = 0, ticksFromJunk = 0
         for i in 0...60 {
             let d = 20 + 40 * Double(i) / 60
             var second = finger(2, cx + d / 2, cy)
             if i == 30 { ticksBefore = pinch.zoomTicks; second.x = 1e30 }   // first, while the pair is a gesture
             if i == 31 { second.x = .nan }
             pinch.process([finger(1, cx - d / 2, cy), second], now: Double(i) * 0.008, surface: surface, play: false)
+            if i == 31 { ticksFromJunk = pinch.zoomTicks - ticksBefore }
         }
         check("gestures: a junk frame in a pinch ends it quietly, and the pinch carries on",
-              pinch.zoomTicks > ticksBefore && pinch.zoomTicks < 20, "\(ticksBefore) zoom ticks before the junk frames, \(pinch.zoomTicks) in all")
+              ticksFromJunk == 0 && pinch.zoomTicks > ticksBefore,
+              "\(ticksBefore) zoom ticks before the junk frames, \(ticksFromJunk) from them, \(pinch.zoomTicks) in all")
 
         // A three-finger swipe with a junk frame in it: the frame is left out and the swipe still thumps.
         let swipe = GestureEffect()
