@@ -144,11 +144,18 @@ final class PressureEffect {
         var toPlay: [(Waveform, Double)] = []
         lock.lock()
         lastFrameAt = now
-        // Junk in the frame (see Finger.isSane) counts as no finger, like two: its force would be learned as the
-        // click, and keeping the force from before it would let a click right after learn that one instead.
-        guard fingers.count == 1, let f = fingers.first, f.isSane else {
+        guard fingers.count == 1, let f = fingers.first else {
             _force = 0; rate = 0; speed = 0; last = nil; history = 0; recent = []; pending = []
             armedPre = armedPre.map { _ in true }; armedPost = armedPost.map { _ in true }; armedDeep = true
+            lock.unlock()
+            return
+        }
+        // Junk in the frame (see Finger.isSane): its force would be learned as the click, and keeping the force from
+        // before it would let a click right after learn that one instead. So it counts as no force, and what waits
+        // is dropped. The steps stay as they are: what this press played stays played, and a new press starts low
+        // and arms them again by itself.
+        guard f.isSane else {
+            _force = 0; rate = 0; speed = 0; last = nil; history = 0; recent = []; pending = []
             lock.unlock()
             return
         }

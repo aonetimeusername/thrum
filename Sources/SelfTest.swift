@@ -991,6 +991,16 @@ enum SelfTest {
         t = run(e, ramp(100, 30, ms: 200) + ramp(30, 100, ms: 400), from: t)
         check("press: one step per press, again after easing off", count == 2, "\(count)")
 
+        // A junk frame in the middle of a press, then easing off a little and pressing past the step again: the
+        // step it played stays played (only easing off below its rearm point plays it again).
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 1; e.player = { _, _ in count += 1 }
+        t = run(e, ramp(10, 10, ms: 60) + ramp(10, 100, ms: 400) + ramp(100, 100, ms: 100))
+        let beforeJunkFrame = count
+        t = run(e, ramp(.nan, .nan, ms: 10) + ramp(85, 85, ms: 50) + ramp(85, 100, ms: 300) + ramp(100, 0, ms: 200), from: t)
+        check("press: a junk frame in a press doesn't play its step again", beforeJunkFrame == 1 && count == 1,
+              "\(beforeJunkFrame) before the junk frame, \(count - beforeJunkFrame) after")
+
         // The click threshold comes from real clicks, low percentile, taps ignored.
         e = PressureEffect()
         for force: Float in [4, 124, 133, 150, 190, 300, 128, 140] {
