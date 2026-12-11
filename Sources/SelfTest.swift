@@ -1685,6 +1685,33 @@ enum SelfTest {
         check("trackpads: one that doesn't start right away is opened again twice, then left alone", never == 3 && opens == 2,
               "never starting: opened \(never)×, starting on the second try: \(opens)×")
 
+        // A trackpad that turns up while the last tries are under way: the last try takes it in without starting
+        // it, and the check after its notice sees the devices it already knows. The notice gets tries of its own.
+        registry = [1, 2]; startedWith = [1]
+        running = 1; opens = 0
+        let overlap = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { running },
+                                    settle: 0.08, retries: [0.05, 0.05])
+        overlap.onChange = { opens += 1; startedWith = registry }
+        overlap.check()
+        spin(0.07)
+        registry = [1, 2, 3]
+        overlap.noticed()
+        spin(0.4)
+        check("trackpads: one that turns up during the last tries gets tries of its own", opens > 3,
+              "opened \(opens)× (3 is the first change and its two tries)")
+
+        // Waking opens them all while a try is still waiting: that try is skipped.
+        registry = [1, 2]; startedWith = [1]
+        running = 1; opens = 0
+        let woke = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { running },
+                                 settle: 0.01, retries: [0.05, 0.05])
+        woke.onChange = { opens += 1; startedWith = registry }
+        woke.check()
+        running = 2   // the wake's own reopen started both
+        spin(0.2)
+        check("trackpads: a try still waiting after a wake that opened them all is skipped", opens == 1,
+              "opened \(opens)× (1 is the change itself)")
+
         var motors: [MT.ActuatorDevice] = []
         let engine = HapticEngine(devices: { motors })
         let before = engine.isAvailable

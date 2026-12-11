@@ -171,6 +171,7 @@ final class TrackpadWatch {
     private var iterators: [io_iterator_t] = []
     private var pending: DispatchWorkItem?
     private var retry: DispatchWorkItem?
+    private var noticeSinceCheck = false
 
     /// The self-test passes its own lists and short waits. `retries`: after a change, if fewer devices started than
     /// the IORegistry lists (MultitouchSupport may not be ready for a new trackpad yet), how long to wait before
@@ -190,8 +191,17 @@ final class TrackpadWatch {
     /// Main thread.
     func check() {
         let now = current(), before = startedWith()
-        guard now != before else { return }
-        Log.write("touch: trackpads changed, \(before.count) → \(now.count) multitouch devices")
+        let noticed = noticeSinceCheck
+        noticeSinceCheck = false
+        if now != before {
+            Log.write("touch: trackpads changed, \(before.count) → \(now.count) multitouch devices")
+        } else if noticed, started() < now.count {
+            // The devices the last open saw, but not all of them started: a last try can take in a trackpad that
+            // turned up meanwhile without starting it. A notice gets fresh tries; the minute's check alone doesn't.
+            Log.write("touch: \(started()) of \(now.count) multitouch devices started at a notice, trying again")
+        } else {
+            return
+        }
         reopen(then: retries)
     }
 
@@ -206,7 +216,13 @@ final class TrackpadWatch {
             return
         }
         Log.write("touch: \(running) of \(listed) multitouch devices started, trying again in \(String(format: "%g", wait)) s")
-        let work = DispatchWorkItem { [weak self] in self?.reopen(then: Array(waits.dropFirst())) }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.retry = nil
+            // Waking, or another change, may have started them all in the meantime.
+            guard self.started() < self.current().count else { return }
+            self.reopen(then: Array(waits.dropFirst()))
+        }
         retry = work
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
@@ -214,6 +230,7 @@ final class TrackpadWatch {
     /// A notice from IOKit (main thread): Bluetooth brings a device up in steps, so wait for it to settle, then
     /// check once for the whole burst.
     func noticed() {
+        noticeSinceCheck = true
         pending?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.check() }
         pending = work
