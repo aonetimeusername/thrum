@@ -401,8 +401,10 @@ struct KeyField: View {
     private func listen() {
         stop()
         listening = true
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-            if e.keyCode != 53 { key = ZoneKey.from(e) }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: ZoneKey.editorEvents) { e in
+            if e.type == .keyDown, e.keyCode == 53 { stop(); return nil }   // Esc keeps the key as it was
+            guard let pressed = ZoneKey.from(e) else { return e }        // a modifier let go, Caps Lock, Fn
+            key = pressed
             stop()
             return nil
         }

@@ -35,6 +35,7 @@ enum SelfTest {
         zonesLockKnockAfterPause()
         zonesStartRange()
         zonesGameToGame()
+        zonesEditorModifiers()
         zoneAppsClashes()
         audioRetries()
         updates()
@@ -1385,6 +1386,24 @@ enum SelfTest {
         check("zones: straight from one remembered game into another lets go of what the first held", pressed && released && !same,
               "A down in the first game \(pressed), let go at the switch \(released), restarts for the same game or from none \(same)")
         g.setActive(false)
+    }
+
+    /// The editor's key field takes Shift and the other modifiers (they come only as flag changes), but not their
+    /// release, Caps Lock or Fn. Only made-up events, as the field's monitor would get them.
+    private static func zonesEditorModifiers() {
+        func event(_ type: NSEvent.EventType, _ code: Int, _ flags: NSEvent.ModifierFlags, _ chars: String = "") -> NSEvent? {
+            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                             characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code))
+        }
+        func taken(_ e: NSEvent?) -> String {
+            guard let e, ZoneKey.editorEvents.contains(NSEvent.EventTypeMask(type: e.type)), let k = ZoneKey.from(e) else { return "-" }
+            return k.label
+        }
+        let got = [taken(event(.flagsChanged, kVK_Shift, .shift)), taken(event(.flagsChanged, kVK_Shift, [])),
+                   taken(event(.flagsChanged, kVK_RightOption, .option)), taken(event(.flagsChanged, kVK_CapsLock, .capsLock)),
+                   taken(event(.flagsChanged, kVK_Function, .function)), taken(event(.keyDown, kVK_ANSI_J, [], "j"))]
+        check("zones: the editor takes Shift and the other modifiers, not their release, Caps Lock or Fn",
+              got == ["Shift", "-", "Right Option", "-", "-", "J"], got.joined(separator: ", "))
     }
 
     /// ⌃⌥G works with Caps Lock on, but not on key repeat or with ⌘ or ⇧ held as well.

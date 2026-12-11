@@ -52,16 +52,33 @@ struct ZoneKey: Codable, Equatable, Hashable {
     static let space = ZoneKey(code: UInt16(kVK_Space), label: "Space")
     static let e = ZoneKey(code: UInt16(kVK_ANSI_E), label: "E")
 
-    /// A readable name for a key pressed in the editor.
-    static func from(_ event: NSEvent) -> ZoneKey {
-        let names: [Int: String] = [kVK_Space: "Space", kVK_Return: "Return", kVK_Tab: "Tab", kVK_Escape: "Esc",
-                                    kVK_Shift: "Shift", kVK_RightShift: "Shift", kVK_Control: "Ctrl", kVK_Option: "Option",
-                                    kVK_Command: "Cmd", kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_LeftArrow: "←",
-                                    kVK_RightArrow: "→", kVK_Delete: "Delete"]
+    /// What the editor's key field listens to: keys, and modifiers, which come only as flag changes.
+    static let editorEvents: NSEvent.EventTypeMask = [.keyDown, .flagsChanged]
+
+    /// A readable name for a key pressed in the editor, or nil for an event that names no key: a modifier let go,
+    /// Caps Lock or Fn.
+    static func from(_ event: NSEvent) -> ZoneKey? {
         let code = Int(event.keyCode)
+        if event.type == .flagsChanged {
+            // A flag change has no characters (asking it for them throws): a modifier is pressed when its flag is set.
+            guard let m = modifiers[code], event.modifierFlags.contains(m.flag) else { return nil }
+            return ZoneKey(code: UInt16(code), label: m.label)
+        }
+        guard event.type == .keyDown else { return nil }
         let label = names[code] ?? (event.charactersIgnoringModifiers ?? "?").uppercased()
         return ZoneKey(code: UInt16(code), label: label.isEmpty ? "#\(code)" : label)
     }
+
+    private static let names: [Int: String] = [kVK_Space: "Space", kVK_Return: "Return", kVK_Tab: "Tab", kVK_Escape: "Esc",
+                                               kVK_UpArrow: "↑", kVK_DownArrow: "↓", kVK_LeftArrow: "←",
+                                               kVK_RightArrow: "→", kVK_Delete: "Delete"]
+    /// Caps Lock and Fn aren't here: they don't name a key a game could use.
+    private static let modifiers: [Int: (label: String, flag: NSEvent.ModifierFlags)] = [
+        kVK_Shift: ("Shift", .shift), kVK_RightShift: ("Right Shift", .shift),
+        kVK_Control: ("Ctrl", .control), kVK_RightControl: ("Right Ctrl", .control),
+        kVK_Option: ("Option", .option), kVK_RightOption: ("Right Option", .option),
+        kVK_Command: ("Cmd", .command), kVK_RightCommand: ("Right Cmd", .command),
+    ]
 }
 
 struct Zone: Codable, Equatable, Identifiable {
