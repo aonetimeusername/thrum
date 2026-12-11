@@ -954,6 +954,24 @@ enum SelfTest {
         e.restoreDeep(340)
         _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 130, ms: 60) + ramp(130, 400, ms: 500) + ramp(400, 0, ms: 200))
         check("press: calibrated deep press gives two deep steps and a thud", keys == ["deepstep", "deepstep", "bass"], keys.joined(separator: " "))
+        // The deep click close above the click (170 against 130): a quick deep press, ~1 100 units a second, crosses
+        // the deep step and comes to the deep click before the step is confirmed. The thud is the last thing played;
+        // the step after it would come out of order.
+        keys = []
+        e = PressureEffect(); e.enabled = true; e.steps = 1; e.player = { w, _ in keys.append(w.key) }
+        e.restoreDeep(170)
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 130, ms: 60) + ramp(130, 250, ms: 120) + ramp(250, 250, ms: 200) + ramp(250, 0, ms: 200))
+        check("press: no deep step after the deep click's thud", keys.last == "bass", keys.joined(separator: " "))
+
+        // Press travel switched off while steps wait to be confirmed: they don't play.
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 3; e.player = { _, _ in count += 1 }
+        let switchedOff = run(e, ramp(10, 10, ms: 60) + ramp(10, 97, ms: 218))
+        let beforeOff = count
+        e.enabled = false
+        _ = run(e, ramp(97, 97, ms: 200) + ramp(97, 0, ms: 200), from: switchedOff)
+        check("press: steps waiting when press travel is switched off don't play", count == beforeOff,
+              "\(beforeOff) before switching off, \(count - beforeOff) after")
 
         // Pressing again after easing off re-arms; holding still above a step doesn't repeat it.
         count = 0

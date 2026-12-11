@@ -180,6 +180,8 @@ final class PressureEffect {
         // A step plays only after the press has stayed slow for `confirm`: a quick click would
         // otherwise get it 20–45 ms before the system's own click and smear into it.
         // A quick click, a slide or easing off cancels what waits; the oldest step left plays once confirmed.
+        // Switched off, nothing that waits plays.
+        if !enabled { pending = [] }
         pending.removeAll { p in
             let level = p.pre ? pre[min(p.index, pre.count - 1)] : (post.isEmpty ? .infinity : post[min(p.index, post.count - 1)])
             let tooFast = rise > (p.pre ? Self.slowRise : Self.slowDeepRise)
@@ -210,6 +212,8 @@ final class PressureEffect {
             }
             if armedDeep, force >= t2 {
                 armedDeep = false
+                // A deep step still waiting is below the deep click: played after its thud, it would come out of order.
+                pending.removeAll { !$0.pre }
                 if enabled, history >= 3 { toPlay.append((.bass, strength * 0.8)) }
             } else if !armedDeep, force < t2 * 0.75 {
                 armedDeep = true
