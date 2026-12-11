@@ -144,14 +144,14 @@ final class PressureEffect {
         var toPlay: [(Waveform, Double)] = []
         lock.lock()
         lastFrameAt = now
-        guard fingers.count == 1, let f = fingers.first else {
+        // Junk in the frame (see Finger.isSane) counts as no finger, like two: its force would be learned as the
+        // click, and keeping the force from before it would let a click right after learn that one instead.
+        guard fingers.count == 1, let f = fingers.first, f.isSane else {
             _force = 0; rate = 0; speed = 0; last = nil; history = 0; recent = []; pending = []
             armedPre = armedPre.map { _ in true }; armedPost = armedPost.map { _ in true }; armedDeep = true
             lock.unlock()
             return
         }
-        // Junk in the frame (see Finger.isSane): a force like that would be learned as the click.
-        guard f.isSane else { lock.unlock(); return }
         if let l = last, l.id == f.id, now - l.t > 0, now - l.t < 0.05 {
             let dt = now - l.t
             let dx = Double(f.x - l.x) * surface.width, dy = Double(f.y - l.y) * surface.height

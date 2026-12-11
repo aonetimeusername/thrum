@@ -972,6 +972,17 @@ enum SelfTest {
         _ = run(e, ramp(97, 97, ms: 200) + ramp(97, 0, ms: 200), from: switchedOff)
         check("press: steps waiting when press travel is switched off don't play", count == beforeOff,
               "\(beforeOff) before switching off, \(count - beforeOff) after")
+        // Switched off while only junk frames come, then on again at the same force: what waited is gone.
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 3; e.player = { _, _ in count += 1 }
+        var throughJunk = run(e, ramp(10, 10, ms: 60) + ramp(10, 97, ms: 218))
+        let beforeJunk = count
+        e.enabled = false
+        throughJunk = run(e, ramp(.nan, .nan, ms: 100), from: throughJunk)
+        e.enabled = true
+        _ = run(e, ramp(97, 97, ms: 200) + ramp(97, 0, ms: 200), from: throughJunk)
+        check("press: steps waiting when switched off don't play after junk frames either", count == beforeJunk,
+              "\(beforeJunk) before switching off, \(count - beforeJunk) after")
 
         // Pressing again after easing off re-arms; holding still above a step doesn't repeat it.
         count = 0
@@ -1725,6 +1736,15 @@ enum SelfTest {
         press.noteClick(at: 1.001)
         check("press: a junk force is not learned as the click", press.clickSamples == 0 && press.clickThreshold < 1000,
               "\(press.clickSamples) samples, threshold \(press.clickThreshold)")
+        // A light press, then junk frames, then a click: the force from before the junk isn't learned as the click.
+        let stale = PressureEffect()
+        for i in 0..<15 {
+            let force: Float = i < 5 ? 60 : .nan
+            stale.process([Finger(id: 1, state: 4, x: 0.5, y: 0.4, size: 1, pressure: force)], at: 2 + Double(i) * 0.008, surface: surface)
+        }
+        stale.noteClick(at: 2 + 14 * 0.008 + 0.001)
+        check("press: a click right after junk frames doesn't learn the force from before them", stale.clickSamples == 0,
+              "\(stale.clickSamples) samples, threshold \(stale.clickThreshold)")
     }
 
     private static func motorBudget() {
