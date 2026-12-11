@@ -173,7 +173,15 @@ final class AppModel: ObservableObject {
 
     /// Zones on exactly while a remembered game is in front.
     func refreshZones() {
-        let front = NSWorkspace.shared.frontmostApplication.flatMap(ZoneApp.of)
+        let keys = NSWorkspace.shared.frontmostApplication.map(ZoneApp.keys(of:))
+        let front = keys?.now
+        if let moved = ZoneApp.movedOver(zoneApps, from: keys?.legacy, to: front?.id) {
+            // A game remembered by 1.1.1 came to the front. Setting the list comes back here through apply(),
+            // with nothing left to move.
+            Log.write("zones: \(front?.name ?? "a game") remembered by 1.1.1, now under \(front?.id ?? "?")")
+            zoneApps = moved
+            return
+        }
         let game = front.flatMap { f in zoneApps.contains { $0.id == f.id } ? f.id : nil }
         let next = enabled && zonesOn ? game : nil
         if Self.switchesGame(from: zonesGame, to: next) { setZonesActive(false) }

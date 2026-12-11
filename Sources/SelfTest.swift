@@ -36,6 +36,7 @@ enum SelfTest {
         zonesStartRange()
         zonesGameToGame()
         zonesEditorModifiers()
+        zonesFrom111()
         zoneAppsClashes()
         audioRetries()
         updates()
@@ -1404,6 +1405,28 @@ enum SelfTest {
                    taken(event(.flagsChanged, kVK_Function, .function)), taken(event(.keyDown, kVK_ANSI_J, [], "j"))]
         check("zones: the editor takes Shift and the other modifiers, not their release, Caps Lock or Fn",
               got == ["Shift", "-", "Right Option", "-", "-", "J"], got.joined(separator: ", "))
+    }
+
+    /// A Wine game remembered by 1.1.1 under its loader copy's name moves over to its .exe key; Steam's copy and a
+    /// program without an .exe don't.
+    private static func zonesFrom111() {
+        let wine = "org.winehq.wine"
+        let copy = "/Users/me/Library/Application Support/Uncork/Counter-Strike 2"
+        let exe = ["C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe"]
+        let legacy = ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: exe)
+        let now = ZoneApp.identify(bundleID: wine, executable: copy, name: "Counter-Strike 2", arguments: exe)?.id
+        let other = ZoneApp(id: "com.example.game", name: "Other")
+        let game = ZoneApp(id: "wine:cs2.exe", name: "Counter-Strike 2")
+        let remembered = [ZoneApp(id: "wine:Counter-Strike 2", name: "Counter-Strike 2"), other]
+        let moved = ZoneApp.movedOver(remembered, from: legacy, to: now)
+        let twice = ZoneApp.movedOver(remembered + [game], from: legacy, to: now)
+        let settled = ZoneApp.movedOver(moved ?? [], from: legacy, to: now) == nil
+        let steam = ZoneApp.legacyKey(bundleID: wine, executable: "/Users/me/Uncork/Steam", arguments: exe)
+        let noExe = ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: [])
+        check("zones: a Wine game remembered by 1.1.1 moves over to its key now",
+              moved == [game, other] && twice == [other, game] && settled && steam == nil && noExe == nil,
+              "moved \(moved?.map(\.id) ?? []), remembered twice \(twice?.map(\.id) ?? []), settles \(settled), "
+                + "Steam's copy \(steam ?? "-"), no .exe \(noExe ?? "-")")
     }
 
     /// ⌃⌥G works with Caps Lock on, but not on key repeat or with ⌘ or ⇧ held as well.

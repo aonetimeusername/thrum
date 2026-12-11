@@ -205,10 +205,33 @@ struct ZoneApp: Codable, Hashable, Identifiable {
     var name: String
 
     /// The app as Thrum remembers it, or nil when it can't be told apart from other programs.
-    static func of(_ app: NSRunningApplication) -> ZoneApp? {
-        let wine = isWine(app.bundleIdentifier)
-        return identify(bundleID: app.bundleIdentifier, executable: app.executableURL?.path, name: app.localizedName,
-                        arguments: wine ? processArguments(app.processIdentifier) : [])
+    static func of(_ app: NSRunningApplication) -> ZoneApp? { keys(of: app).now }
+
+    /// The app as Thrum remembers it now and, for a Wine game, the key 1.1.1 gave it (see `legacyKey`).
+    static func keys(of app: NSRunningApplication) -> (now: ZoneApp?, legacy: String?) {
+        let arguments = isWine(app.bundleIdentifier) ? processArguments(app.processIdentifier) : []
+        let path = app.executableURL?.path
+        return (identify(bundleID: app.bundleIdentifier, executable: path, name: app.localizedName, arguments: arguments),
+                legacyKey(bundleID: app.bundleIdentifier, executable: path, arguments: arguments))
+    }
+
+    /// 1.1.1 keyed a Wine program by the loader copy's file name before its .exe; since 1.1.2 the .exe goes first.
+    /// So a game Uncork starts from a copy named after it, with its .exe on the command line, was remembered by 1.1.1
+    /// as "wine:Counter-Strike 2" and is "wine:cs2.exe" now. Nil for Steam's copy: under it 1.1.1 remembered Steam.
+    static func legacyKey(bundleID: String?, executable: String?, arguments: [String]) -> String? {
+        guard isWine(bundleID), arguments.contains(where: { windowsExe($0) != nil }) else { return nil }
+        let file = executable.map { ($0 as NSString).lastPathComponent } ?? ""
+        guard !file.isEmpty, !genericWineNames.contains(file.lowercased()), file.lowercased() != "steam" else { return nil }
+        return "wine:" + file
+    }
+
+    /// The remembered games with one remembered under its 1.1.1 key moved over to its key now, in the same place
+    /// and under the same name. Remembered under both, the old entry goes. Nil when there is nothing to move.
+    static func movedOver(_ apps: [ZoneApp], from legacy: String?, to key: String?) -> [ZoneApp]? {
+        guard let legacy, let key, legacy != key, let i = apps.firstIndex(where: { $0.id == legacy }) else { return nil }
+        var moved = apps
+        if apps.contains(where: { $0.id == key }) { moved.remove(at: i) } else { moved[i].id = key }
+        return moved
     }
 
     /// Wine reports one bundle identifier for every program it runs (Steam, its helpers, games started without
