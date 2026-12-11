@@ -662,15 +662,17 @@ enum CLI {
     /// Is the force per finger, or one total shared out? Gas and brake on two thumbs need the first.
     /// What ⌃⌥G would remember for every running app, so a check can see that a game and Steam get different keys.
     static func zoneApps(_ filter: String?) -> Int32 {
-        var rows: [(pid: pid_t, bundle: String, loader: String, exe: String, key: String, name: String)] = []
+        var rows: [(pid: pid_t, bundle: String, loader: String, exe: String, key: String, name: String, program: String)] = []
         for app in NSWorkspace.shared.runningApplications {
             let wine = ZoneApp.isWine(app.bundleIdentifier)
             let args = wine ? ZoneApp.processArguments(app.processIdentifier) : []
             let ref = ZoneApp.of(app)
+            let exeArgument = args.first { ZoneApp.windowsExe($0) != nil }
             let row = (pid: app.processIdentifier, bundle: app.bundleIdentifier ?? "-",
                        loader: app.executableURL?.lastPathComponent ?? "-",
-                       exe: args.lazy.compactMap(ZoneApp.windowsExe).first ?? "-",
-                       key: ref?.id ?? "(not remembered)", name: ref?.name ?? app.localizedName ?? "-")
+                       exe: exeArgument.flatMap(ZoneApp.windowsExe) ?? "-",
+                       key: ref?.id ?? "(not remembered)", name: ref?.name ?? app.localizedName ?? "-",
+                       program: ZoneApp.program(key: ref?.id ?? "", wine: wine, loader: app.executableURL?.path, exeArgument: exeArgument))
             if let f = filter?.lowercased(), !f.isEmpty,
                ![row.name, row.key, row.bundle, row.loader, row.exe].contains(where: { $0.lowercased().contains(f) }) { continue }
             rows.append(row)
@@ -678,11 +680,10 @@ enum CLI {
         rows.sort { ($0.key, $0.pid) < ($1.key, $1.pid) }
         print("pid\tbundle\tloader\texe\tkey\tname")
         for r in rows { print("\(r.pid)\t\(r.bundle)\t\(r.loader)\t\(r.exe)\t\(r.key)\t\(r.name)") }
-        // Several processes of one program share a key, that's fine; two different .exe files or loaders under one
-        // key are not: remembering one would catch the other.
-        var programs: [String: Set<String>] = [:]
-        for r in rows where r.key != "(not remembered)" { programs[r.key, default: []].insert(r.exe + "|" + r.loader) }
-        let clashes = programs.filter { $0.value.count > 1 }
+        // Several processes of one program share a key, that's fine; two different programs under one key are not:
+        // remembering one would catch the other. A program is the whole .exe path, so two games that both run a
+        // Game.exe clash, and one game started from two loader copies doesn't.
+        let clashes = ZoneApp.clashes(rows.filter { $0.key != "(not remembered)" }.map { ($0.key, $0.program) })
         for (key, set) in clashes.sorted(by: { $0.key < $1.key }) {
             print("CLASH \(key): " + set.sorted().joined(separator: ", "))
         }

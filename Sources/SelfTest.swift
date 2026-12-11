@@ -34,6 +34,7 @@ enum SelfTest {
         zonesEditorPreview()
         zonesLockKnockAfterPause()
         zonesStartRange()
+        zoneAppsClashes()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1413,6 +1414,20 @@ enum SelfTest {
         let buttons = [ZoneAction.key, .leftClick, .rightClick].map { $0.startRange.lowerBound }
         check("zones: pedals may start at 0 %, keys and buttons from 2 %", pedals == [0, 0] && buttons == [0.02, 0.02, 0.02],
               "pedals \(pedals), keys and buttons \(buttons)")
+    }
+
+    /// `--zone-apps` counts a clash the way the zones remember games: two games that both run a Game.exe share a key,
+    /// one game started from two loader copies, or with its .exe spelled two ways, doesn't clash.
+    private static func zoneAppsClashes() {
+        func row(_ key: String, exe: String?, loader: String) -> (key: String, program: String) {
+            (key, ZoneApp.program(key: key, wine: true, loader: loader, exeArgument: exe))
+        }
+        let twoGames = ZoneApp.clashes([row("wine:game.exe", exe: "C:\\Games\\One\\Game.exe", loader: "/Apps/Steam"),
+                                        row("wine:game.exe", exe: "C:\\Games\\Two\\Game.exe", loader: "/Apps/Steam")])
+        let oneGame = ZoneApp.clashes([row("wine:foo.exe", exe: "C:\\Games\\Foo\\Foo.exe", loader: "/Apps/Foo"),
+                                       row("wine:foo.exe", exe: "/Users/me/Bottle/drive_c/Games/Foo/foo.EXE", loader: "/Apps/Foo 2")])
+        check("zones: --zone-apps sees two games behind one .exe name, and one game from two loaders as one",
+              twoGames.count == 1 && oneGame.isEmpty, "two games: \(twoGames.count) clash, one game: \(oneGame.count) clash")
     }
 
     private static func motorBudget() {

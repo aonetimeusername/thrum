@@ -230,6 +230,26 @@ struct ZoneApp: Codable, Hashable, Identifiable {
         return last.lowercased().hasSuffix(".exe") && last.count > 4 ? last : nil
     }
 
+    /// Which program a process runs, to tell apart programs that share a key (`--zone-apps`): for Wine the whole path
+    /// of the .exe (both spellings of drive C read the same, case doesn't count), else the loader's path. Any other
+    /// app is its key: several processes of one app are one program.
+    static func program(key: String, wine: Bool, loader: String?, exeArgument: String?) -> String {
+        guard wine else { return key }
+        if let exe = exeArgument {
+            var path = exe.lowercased().replacingOccurrences(of: "\\", with: "/")
+            if let r = path.range(of: "/drive_c/") { path = "c:/" + path[r.upperBound...] }
+            return path
+        }
+        return (loader ?? key).lowercased()
+    }
+
+    /// Keys that more than one program runs under: remembering one would catch the others.
+    static func clashes(_ rows: [(key: String, program: String)]) -> [String: Set<String>] {
+        var programs: [String: Set<String>] = [:]
+        for r in rows { programs[r.key, default: []].insert(r.program) }
+        return programs.filter { $0.value.count > 1 }
+    }
+
     /// The command line of a process of the same user (KERN_PROCARGS2), [] when it can't be read.
     static func processArguments(_ pid: pid_t) -> [String] {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid]
