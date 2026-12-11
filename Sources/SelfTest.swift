@@ -849,6 +849,16 @@ enum SelfTest {
         now = moving(t, from: 0, seconds: 0.2, mmPerS: 50, pointerMoves: false)
         check("sand: pinned at a screen edge is silent", t.rate(at: now, scrolling: false) == nil)
 
+        // Pinned at a screen edge for a second while the finger keeps moving, the stream sleeps; the pointer coming
+        // off the edge (the finger curving away without stopping) wakes it again.
+        t = SandTexture(); t.enabled = true
+        var wakes = 0
+        t.onStart = { wakes += 1 }
+        now = moving(t, from: 0, seconds: 0.3, mmPerS: 50)
+        now = moving(t, from: now, seconds: 1.0, mmPerS: 50, pointerMoves: false, start: 45)
+        now = moving(t, from: now, seconds: 0.3, mmPerS: 50, start: 95)
+        check("sand: the pointer coming off a screen edge wakes the sand again", wakes == 2, "\(wakes) wakes")
+
         t = SandTexture(); t.enabled = true
         now = moving(t, from: 0, seconds: 0.2, mmPerS: 0.5)
         check("sand: a resting finger is silent", t.rate(at: now, scrolling: false) == nil)

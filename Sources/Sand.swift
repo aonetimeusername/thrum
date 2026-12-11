@@ -39,6 +39,8 @@ final class SandTexture {
     static let onsetSoft = 0.04         // s at half strength after a start
     static let buttonQuiet = 0.06       // s of silence around a click
     static let followWindow = 0.05      // s, for the pointer-follow share
+    /// The pointer moves again after standing this long (a screen edge) while the finger kept moving: wake the stream.
+    static let resumeAfter = 0.1        // s
 
     private let lock = NSLock()
     private var speed = 0.0
@@ -48,6 +50,7 @@ final class SandTexture {
     private var movingFrames = 0
     private var onsetAt = -1.0
     private var lastPointerAt = -10.0
+    private var lastFollowedAt = -10.0
     private var lastLocation: NSPoint?
     private var follow: [(t: Double, asked: Double, moved: Double)] = []
     private var quietUntil = -1.0
@@ -94,6 +97,7 @@ final class SandTexture {
     /// Pointer events from the system. `delta` is what the event asked for, `location` where the pointer is.
     func pointerMoved(dx: Double, dy: Double, location: NSPoint, at now: Double) {
         guard enabled else { return }
+        var resumed = false
         lock.lock()
         let asked = hypot(dx, dy)
         let moved = lastLocation.map { hypot(location.x - $0.x, location.y - $0.y) } ?? asked
@@ -101,7 +105,14 @@ final class SandTexture {
         lastPointerAt = now
         follow.append((now, asked, moved))
         follow.removeAll { now - $0.t > Self.followWindow }
+        if moved > 0.5 {
+            // Pinned at a screen edge the sand goes quiet and its stream sleeps, while the finger keeps moving, so
+            // there is no new start to wake it: the pointer coming off the edge does.
+            resumed = onsetAt > 0 && fingers == 1 && now - lastFollowedAt > Self.resumeAfter
+            lastFollowedAt = now
+        }
         lock.unlock()
+        if resumed { onStart?() }
     }
 
     func buttonChanged(at now: Double) {
