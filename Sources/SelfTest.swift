@@ -42,6 +42,7 @@ enum SelfTest {
         zoneAppsClashes()
         audioRetries()
         trackpadsComeAndGo()
+        junkFrames()
         updates()
         motorBudget()
         icons()
@@ -1595,6 +1596,41 @@ enum SelfTest {
         engine.refreshAvailability()
         check("trackpads: a Force Touch trackpad connected after the start counts as there", !before && engine.isAvailable,
               "before \(before), after \(engine.isAvailable)")
+    }
+
+    /// A frame with junk in it (a position that isn't a number, as a new macOS might hand over) neither sticks in
+    /// the camera nor reaches a pinch's step count: both carry on with the next good frame.
+    private static func junkFrames() {
+        let g = GameZones()
+        let r = ZoneRecorder()
+        g.output = r; g.player = { _, _ in }; g.usesTimer = false
+        g.calibrate(click: 120, deep: 549)
+        g.set = ZoneSet.presets.first { $0.id == "action" }!.make()
+        g.setActive(true)
+        let mm = Float(1 / surface.width)
+        func frame(_ x: Float) {
+            g.process([Finger(id: 1, state: 4, x: x, y: 0.8, size: 1, pressure: 60)], at: r.now, surface: surface)
+            g.tick(at: r.now); r.now += 0.008
+        }
+        for i in 0..<10 { frame(0.3 + mm * Float(i)) }
+        let before = r.moved.x
+        frame(.nan)
+        for i in 10..<20 { frame(0.3 + mm * Float(i)) }
+        g.setActive(false)
+        check("zones: a junk frame doesn't stick in the camera", r.moved.x.isFinite && r.moved.x > before,
+              String(format: "dx %.0f before the junk frame, %.0f after", before, r.moved.x))
+
+        let cx = 62.4, cy = 38.4
+        let pinch = GestureEffect()
+        var ticksBefore = 0
+        for i in 0...60 {
+            let d = 20 + 40 * Double(i) / 60
+            var second = finger(2, cx + d / 2, cy)
+            if i == 30 { ticksBefore = pinch.zoomTicks; second.x = .nan }
+            pinch.process([finger(1, cx - d / 2, cy), second], now: Double(i) * 0.008, surface: surface, play: false)
+        }
+        check("gestures: a junk frame in a pinch ends it quietly, and the pinch carries on", pinch.zoomTicks > ticksBefore,
+              "\(ticksBefore) zoom ticks before the junk frame, \(pinch.zoomTicks) in all")
     }
 
     private static func motorBudget() {

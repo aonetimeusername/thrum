@@ -176,6 +176,8 @@ final class GestureEffect {
         let distance = hypot(b.x - a.x, b.y - a.y)
         let angle = atan2(b.y - a.y, b.x - a.x)
         let centroid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        // Junk in a frame (see TouchMonitor) ends the pair: a step count that isn't a number would stop the app.
+        guard distance.isFinite, angle.isFinite, centroid.x.isFinite, centroid.y.isFinite else { pair = nil; return }
 
         if pair == nil || pair! != ids {
             pair = ids
