@@ -1753,6 +1753,19 @@ enum SelfTest {
         check("gestures: a junk frame in a pinch ends it quietly, and the pinch carries on",
               pinch.zoomTicks > ticksBefore && pinch.zoomTicks < 20, "\(ticksBefore) zoom ticks before the junk frames, \(pinch.zoomTicks) in all")
 
+        // A three-finger swipe with a junk frame in it: the frame is left out and the swipe still thumps.
+        let swipe = GestureEffect()
+        swipe.meaning = { _, _ in .pages }
+        swipe.desktopPosition = { nil }
+        for i in 0...40 {
+            let dx = -40 * Double(i) / 40
+            var third = finger(3, 74 + dx, 30)
+            if i == 5 { third.x = 1e30 }
+            swipe.process([finger(1, 50 + dx, 30), finger(2, 62 + dx, 34), third], now: Double(i) * 0.008, surface: surface, play: false)
+        }
+        check("gestures: a junk frame in a three-finger swipe is left out, and the swipe still thumps", swipe.swipeTicks == 1,
+              "\(swipe.swipeTicks) thumps, \(swipe.vetoed) vetoed")
+
         // A junk force is not learned as the click.
         let press = PressureEffect()
         press.process([Finger(id: 1, state: 4, x: 0.5, y: 0.4, size: 1, pressure: 1e30)], at: 1, surface: surface)

@@ -242,6 +242,9 @@ final class GestureEffect {
     private func processSwipe(_ fingers: [Finger], now: Double, surface: CGSize, play: Bool) {
         guard swipeEnabled else { swipeActive = false; return }
         if fingers.count >= 3 {
+            // Junk in a frame (see Finger.isSane) is left out: one huge position would fire a swipe that isn't
+            // there, and the real one in the same touch would go unnoticed.
+            guard fingers.allSatisfy(\.isSane) else { return }
             let points = fingers.map { ($0.id, point($0, surface)) }
             let c = CGPoint(x: points.map(\.1.x).reduce(0, +) / Double(points.count),
                             y: points.map(\.1.y).reduce(0, +) / Double(points.count))
