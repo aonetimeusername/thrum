@@ -43,6 +43,10 @@ final class SpeakerMode: ObservableObject {
     private var pendingKick = 0.0   // strength of a kick heard since the last frame (lock)
     /// Frames sent in this run (stats line).
     private(set) var framesSent = 0
+    /// A start failed: no new tries until the switch has gone off (it is turned off right after the failure).
+    private var failed = false
+    /// Opens the motor for the speaker; the self-test stands in one that fails.
+    var makeSpeaker: () -> TrackpadSpeaker? = { TrackpadSpeaker() }
 
     init() {
         tap.onSamples = { [weak self] samples, count, rate in self?.push(samples, count: count, rate: rate) }
@@ -59,9 +63,10 @@ final class SpeakerMode: ObservableObject {
     }
 
     func start() {
-        guard !running else { return }
-        guard let speaker = TrackpadSpeaker() else {
+        guard !running, !failed else { return }
+        guard let speaker = makeSpeaker() else {
             status = tr("Couldn't open the haptic motor", "Не открылся вибромотор")
+            giveUp()
             return
         }
         lock.lock(); written = 0; ring = [Float](repeating: 0, count: ring.count); pendingKick = 0; beats = nil; lock.unlock()
@@ -71,6 +76,7 @@ final class SpeakerMode: ObservableObject {
         } catch {
             status = tr("Couldn't capture the Mac's sound: ", "Не получилось взять звук мака: ") + error.localizedDescription
             Log.write("speaker mode: tap failed: \(error.localizedDescription)")
+            giveUp()
             return
         }
         sampleRate = tap.sampleRate
@@ -102,7 +108,15 @@ final class SpeakerMode: ObservableObject {
         }
     }
 
+    /// A failed start turns the switch off, so the sand and the beat haptics come back and the motor isn't reopened
+    /// on every settings change. On the next turn of the main loop: this runs inside the switch's own change.
+    private func giveUp() {
+        failed = true
+        DispatchQueue.main.async { [weak self] in self?.onStoppedBySelf?() }
+    }
+
     func stop() {
+        failed = false   // the switch went off: the next start tries again (the error stays on screen until then)
         guard running else { return }
         stopRequested = true
         tap.stop()

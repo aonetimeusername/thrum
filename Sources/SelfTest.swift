@@ -35,6 +35,7 @@ enum SelfTest {
         zonesLockKnockAfterPause()
         zonesStartRange()
         zoneAppsClashes()
+        audioRetries()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1438,6 +1439,29 @@ enum SelfTest {
                                        row("wine:foo.exe", exe: "/Users/me/Bottle/drive_c/Games/Foo/foo.EXE", loader: "/Apps/Foo 2")])
         check("zones: --zone-apps sees two games behind one .exe name, and one game from two loaders as one",
               twoGames.count == 1 && oneGame.isEmpty, "two games: \(twoGames.count) clash, one game: \(oneGame.count) clash")
+    }
+
+    /// Beat haptics whose capture fails to start aren't tried again on every settings change (a dragged slider), only
+    /// after a pause or after the switch goes off and on. A trackpad speaker that fails to start turns its switch off.
+    /// Nothing real starts: the capture and the motor are stand-ins that fail.
+    private static func audioRetries() {
+        let music = MusicEffect()
+        var tries = 0
+        music.startCapture = { tries += 1; throw NSError(domain: "selftest", code: 1) }
+        for _ in 0..<30 { music.start() }
+        let whileDragging = tries
+        music.stop(); music.start()
+        check("music: a failed start isn't tried again on every settings change", whileDragging == 1 && tries == 2,
+              "\(whileDragging) tries over 30 changes, \(tries) after switching off and on")
+
+        let speaker = SpeakerMode()
+        var opens = 0, switchedOff = 0
+        speaker.makeSpeaker = { opens += 1; return nil }
+        speaker.onStoppedBySelf = { switchedOff += 1 }
+        for _ in 0..<5 { speaker.start() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        check("speaker: a failed start turns the switch off instead of reopening the motor", opens == 1 && switchedOff == 1,
+              "motor opened \(opens)×, switch turned off \(switchedOff)×")
     }
 
     private static func motorBudget() {

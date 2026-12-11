@@ -32,6 +32,12 @@ final class MusicEffect: ObservableObject {
     private var kickTimes: [Double] = []
     private var lastUIUpdate = 0.0
     private var heardAnything = false
+    /// After a failed start, `start()` tries again only after this pause, or at once after `stop()` (the switch going
+    /// off and on): every settings change calls it, and dragging a slider rebuilt the capture dozens of times a second.
+    static let retryAfter = 10.0
+    private var failedAt: Double?
+    /// Starts the system audio capture; the self-test stands in one that fails.
+    lazy var startCapture: () throws -> Void = { [unowned self] in try self.tap.start() }
 
     init() {
         tap.onSamples = { [weak self] samples, count, rate in
@@ -46,13 +52,15 @@ final class MusicEffect: ObservableObject {
 
     func start() {
         guard !running else { return }
+        if let failedAt, CACurrentMediaTime() - failedAt < Self.retryAfter { return }
         let out = SystemAudioTap.outputLatency()
         latency = out.seconds
         processed = 0
         kickTimes = []
         heardAnything = false
         do {
-            try tap.start()
+            try startCapture()
+            failedAt = nil
             running = true
             status = tr("Listening to “\(out.name)”, \(Int(latency * 1000)) ms delay", "Слушаю «\(out.name)», задержка \(Int(latency * 1000)) мс")
             Log.write("music: started, output \(out.name), latency \(Int(latency * 1000)) ms")
@@ -62,6 +70,7 @@ final class MusicEffect: ObservableObject {
             }
         } catch {
             running = false
+            failedAt = CACurrentMediaTime()
             status = tr("Couldn't start: ", "Не запустилось: ") + error.localizedDescription
             Log.write("music: start failed: \(error.localizedDescription)")
         }
@@ -75,6 +84,7 @@ final class MusicEffect: ObservableObject {
     }
 
     func stop() {
+        if failedAt != nil { failedAt = nil; status = "" }   // switched off after a failure: the next start tries at once
         guard running else { return }
         tap.stop()
         running = false
