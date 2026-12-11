@@ -171,7 +171,6 @@ final class TrackpadWatch {
     private var iterators: [io_iterator_t] = []
     private var pending: DispatchWorkItem?
     private var retry: DispatchWorkItem?
-    private var noticeSinceCheck = false
 
     /// The self-test passes its own lists and short waits. `retries`: after a change, if fewer devices started than
     /// the IORegistry lists (MultitouchSupport may not be ready for a new trackpad yet), how long to wait before
@@ -188,12 +187,14 @@ final class TrackpadWatch {
         self.retries = retries
     }
 
-    /// Main thread.
-    func check() {
+    /// Main thread. `noticed`: the check at the end of a notice's settling, which gives fresh tries even when the
+    /// devices are the ones the last open saw.
+    func check(noticed: Bool = false) {
+        // A notice is settling: its own check comes within `settle`. Checking now would reopen before the trackpad
+        // settled and leave the notice nothing to do.
+        guard noticed || pending == nil else { return }
         guard let now = current() else { return }   // the IORegistry can't be read just now: the next check will
         let before = startedWith()
-        let noticed = noticeSinceCheck
-        noticeSinceCheck = false
         if now != before {
             Log.write("touch: trackpads changed, \(before.count) → \(now.count) multitouch devices")
         } else if noticed, started() < now.count {
@@ -233,9 +234,12 @@ final class TrackpadWatch {
     /// A notice from IOKit (main thread): Bluetooth brings a device up in steps, so wait for it to settle, then
     /// check once for the whole burst.
     func noticed() {
-        noticeSinceCheck = true
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.check() }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pending = nil
+            self.check(noticed: true)
+        }
         pending = work
         DispatchQueue.main.asyncAfter(deadline: .now() + settle, execute: work)
     }

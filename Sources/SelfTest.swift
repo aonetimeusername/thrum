@@ -1697,8 +1697,22 @@ enum SelfTest {
         registry = [1, 2, 3]
         overlap.noticed()
         spin(0.4)
-        check("trackpads: one that turns up during the last tries gets tries of its own", opens > 3,
-              "opened \(opens)× (3 is the first change and its two tries)")
+        check("trackpads: one that turns up during the last tries gets tries of its own", opens == 6,
+              "opened \(opens)× (6: the change and its two tries, then the notice and its two)")
+
+        // The minute's check while a notice is settling leaves it to the notice: the same devices as at the last
+        // open, one of them not started.
+        registry = [1, 2]; startedWith = [1, 2]
+        running = 1; opens = 0
+        let early = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { running },
+                                  settle: 0.3, retries: [0.05, 0.05])
+        early.onChange = { opens += 1; startedWith = registry }
+        early.noticed()
+        early.check()   // the minute's check, right after the notice
+        let beforeSettling = opens
+        spin(0.6)
+        check("trackpads: the minute's check doesn't take the place of a notice still settling",
+              beforeSettling == 0 && opens == 3, "opened \(beforeSettling)× before settling, \(opens)× in all")
 
         // The IORegistry can't be read for a moment while a try waits: the tries go on.
         registry = [1, 2]; startedWith = [1]
