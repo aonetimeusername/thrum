@@ -1591,6 +1591,23 @@ enum SelfTest {
         let failedEarlier = Updater.isDue(now: now, lastSuccess: now - 2 * day, lastAttempt: now - 4000)
         check("updates: due a day after a good answer, an hour after a failed one", !fresh && old && !justFailed && failedEarlier,
               "half a day old \(fresh), two days old \(old), failed half an hour ago \(justFailed), failed over an hour ago \(failedEarlier)")
+        // The hourly tick after a failed check comes a little less than an hour after it.
+        let nextTick = Updater.isDue(now: now, lastSuccess: now - 2 * day, lastAttempt: now - 59 * 60)
+        check("updates: the hourly tick after a failed check tries again", nextTick, "failed 59 min ago: due \(nextTick)")
+
+        // The same answer to "Check now" twice: the second one gets its own time on screen.
+        func spin(until end: Date) { while Date() < end { RunLoop.main.run(until: end) } }
+        let shown = Updater(store: store, current: "1.1.3")
+        shown.noteStays = 0.2
+        let t0 = Date()
+        shown.show("You have the latest version")
+        spin(until: t0.addingTimeInterval(0.1))
+        shown.show("You have the latest version")
+        spin(until: t0.addingTimeInterval(0.25))
+        let stillThere = shown.lastResult
+        spin(until: t0.addingTimeInterval(0.4))
+        check("updates: the same answer twice stays its own time", !stillThere.isEmpty && shown.lastResult.isEmpty,
+              "after the first one's time \"\(stillThere)\", after the second's \"\(shown.lastResult)\"")
     }
 
     /// A trackpad coming or going after the start is picked up once a burst of IOKit notices settles; notices with

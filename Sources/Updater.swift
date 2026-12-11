@@ -51,11 +51,19 @@ final class Updater: ObservableObject {
         }
     }
 
-    /// A day after a good answer, an hour after a failed one. Asked at start, a little after waking (the network comes
-    /// back later than the Mac), when the setting is switched on, and every hour while Thrum runs.
+    /// A day after a good answer, about an hour after a failed one. Asked at start, a little after waking (the network
+    /// comes back later than the Mac), when the setting is switched on, and every hour while Thrum runs.
     static func isDue(now: Double, lastSuccess: Double, lastAttempt: Double) -> Bool {
-        now - lastSuccess > 24 * 3600 && now - lastAttempt > 3600
+        now - lastSuccess > 24 * 3600 && now - lastAttempt > retryAfterFailure
     }
+
+    /// Under the hourly timer's period: a failed check is stamped a moment after a tick, so with a full hour the
+    /// next tick would come a hair too early and the retry would slip to two hours.
+    static let retryAfterFailure = 50 * 60.0
+
+    /// How long the answer to "Check now" stays; the self-test shortens it.
+    var noteStays = 60.0
+    private var noteNumber = 0
 
     func checkIfDue() {
         let last = store.get(Self.lastCheckKey) as? Double ?? 0
@@ -115,12 +123,15 @@ final class Updater: ObservableObject {
         }
     }
 
-    /// The answer to "Check now" stays a minute.
-    private func show(_ note: String) {
+    /// The answer to "Check now" stays a minute. Counted, not compared: the same answer again a little later must
+    /// get its own minute.
+    func show(_ note: String) {
         lastResult = note
+        noteNumber += 1
         guard !note.isEmpty else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
-            if self?.lastResult == note { self?.lastResult = "" }
+        let number = noteNumber
+        DispatchQueue.main.asyncAfter(deadline: .now() + noteStays) { [weak self] in
+            if self?.noteNumber == number { self?.lastResult = "" }
         }
     }
 
