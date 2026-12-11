@@ -1452,6 +1452,20 @@ enum SelfTest {
         // Half an hour of rest clears it.
         t += 1800
         check("motor limit: clears after a quiet half hour", b.factor(at: t) == 1, String(format: "%.0f s used", b.used(at: t)))
+
+        // Under the limit the motor gets half the frames, not just half the grains (300 grains/s, 8 ms hops).
+        var full = TextureStream.Thinning(), half = TextureStream.Thinning()
+        var framesFull = 0, framesHalf = 0, grainsFull = 0, grainsHalf = 0
+        for _ in 0..<20000 {
+            let a = full.grains(lambda: 300, hopMS: 8, factor: 1), h = half.grains(lambda: 300, hopMS: 8, factor: 0.5)
+            if a > 0 { framesFull += 1 }
+            if h > 0 { framesHalf += 1 }
+            grainsFull += a; grainsHalf += h
+        }
+        let frameShare = Double(framesHalf) / Double(max(1, framesFull)), grainShare = Double(grainsHalf) / Double(max(1, grainsFull))
+        check("motor limit: half the motor frames as well as half the grains",
+              (0.45...0.55).contains(frameShare) && (0.45...0.55).contains(grainShare),
+              String(format: "frames %.2f, grains %.2f of the full stream", frameShare, grainShare))
     }
 
 }
