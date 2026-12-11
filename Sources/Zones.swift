@@ -218,6 +218,7 @@ struct ZoneApp: Codable, Hashable, Identifiable {
     /// 1.1.1 keyed a Wine program by the loader copy's file name before its .exe; since 1.1.2 the .exe goes first.
     /// So a game Uncork starts from a copy named after it, with its .exe on the command line, was remembered by 1.1.1
     /// as "wine:Counter-Strike 2" and is "wine:cs2.exe" now. Nil for Steam's copy: under it 1.1.1 remembered Steam.
+    /// Every program started from the copy (a launcher, the game, its helpers) has the same 1.1.1 key.
     static func legacyKey(bundleID: String?, executable: String?, arguments: [String]) -> String? {
         guard isWine(bundleID), arguments.contains(where: { windowsExe($0) != nil }) else { return nil }
         let file = executable.map { ($0 as NSString).lastPathComponent } ?? ""
@@ -225,13 +226,16 @@ struct ZoneApp: Codable, Hashable, Identifiable {
         return "wine:" + file
     }
 
-    /// The remembered games with one remembered under its 1.1.1 key moved over to its key now, in the same place
-    /// and under the same name. Remembered under both, the old entry goes. Nil when there is nothing to move.
-    static func movedOver(_ apps: [ZoneApp], from legacy: String?, to key: String?) -> [ZoneApp]? {
-        guard let legacy, let key, legacy != key, let i = apps.firstIndex(where: { $0.id == legacy }) else { return nil }
-        var moved = apps
-        if apps.contains(where: { $0.id == key }) { moved.remove(at: i) } else { moved[i].id = key }
-        return moved
+    /// The remembered entry an app goes by: its key now or, for a Wine game remembered by 1.1.1, its key then. An
+    /// entry from 1.1.1 is kept as it is and covers every program started from the game's loader copy, as it did
+    /// in 1.1.1: moving it over to one .exe could hand it to a launcher or a helper that came to the front first.
+    static func entry(in apps: [ZoneApp], key: String?, legacy: String?) -> ZoneApp? {
+        apps.first { $0.id == key } ?? apps.first { $0.id == legacy }
+    }
+
+    /// The remembered games without this app, by both its keys: forgetting only one would leave it remembered.
+    static func forgetting(_ apps: [ZoneApp], key: String?, legacy: String?) -> [ZoneApp] {
+        apps.filter { $0.id != key && $0.id != legacy }
     }
 
     /// Wine reports one bundle identifier for every program it runs (Steam, its helpers, games started without

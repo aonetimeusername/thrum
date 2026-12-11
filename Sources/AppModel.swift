@@ -174,15 +174,8 @@ final class AppModel: ObservableObject {
     /// Zones on exactly while a remembered game is in front.
     func refreshZones() {
         let keys = NSWorkspace.shared.frontmostApplication.map(ZoneApp.keys(of:))
-        let front = keys?.now
-        if let moved = ZoneApp.movedOver(zoneApps, from: keys?.legacy, to: front?.id) {
-            // A game remembered by 1.1.1 came to the front. Setting the list comes back here through apply(),
-            // with nothing left to move.
-            Log.write("zones: \(front?.name ?? "a game") remembered by 1.1.1, now under \(front?.id ?? "?")")
-            zoneApps = moved
-            return
-        }
-        let game = front.flatMap { f in zoneApps.contains { $0.id == f.id } ? f.id : nil }
+        // The entry's id, not the app's: a launcher and its game under one entry from 1.1.1 are one game.
+        let game = ZoneApp.entry(in: zoneApps, key: keys?.now?.id, legacy: keys?.legacy)?.id
         let next = enabled && zonesOn ? game : nil
         if Self.switchesGame(from: zonesGame, to: next) { setZonesActive(false) }
         zonesGame = next
@@ -218,14 +211,15 @@ final class AppModel: ObservableObject {
     func toggleZonesHere() {
         guard enabled, zonesOn, let app = NSWorkspace.shared.frontmostApplication,
               app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
-        guard let ref = ZoneApp.of(app) else {
+        let keys = ZoneApp.keys(of: app)
+        guard let ref = keys.now else {
             // Plain Wine with no program name to go by: remembering it would catch Steam and every other Wine window.
             Log.write("zones: can't tell \(app.localizedName ?? "this program") apart from other Wine programs, not remembered")
             HapticEngine.shared.playNow(.knock, strength: 1)
             return
         }
-        if zoneApps.contains(where: { $0.id == ref.id }) {
-            zoneApps.removeAll { $0.id == ref.id }
+        if ZoneApp.entry(in: zoneApps, key: ref.id, legacy: keys.legacy) != nil {
+            zoneApps = ZoneApp.forgetting(zoneApps, key: ref.id, legacy: keys.legacy)
             Log.write("zones: forgot \(ref.name)")
         } else {
             zoneApps.append(ref)

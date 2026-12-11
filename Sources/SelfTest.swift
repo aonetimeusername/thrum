@@ -1442,25 +1442,25 @@ enum SelfTest {
               got == ["Shift", "-", "Right Option", "-", "-", "J"], got.joined(separator: ", "))
     }
 
-    /// A Wine game remembered by 1.1.1 under its loader copy's name moves over to its .exe key; Steam's copy and a
-    /// program without an .exe don't.
+    /// A Wine game remembered by 1.1.1 under its loader copy's name still switches the zones on, for every program
+    /// started from that copy as in 1.1.1, and ⌃⌥G there forgets it by both keys. Steam's copy and a program without
+    /// an .exe have no 1.1.1 key.
     private static func zonesFrom111() {
         let wine = "org.winehq.wine"
         let copy = "/Users/me/Library/Application Support/Uncork/Counter-Strike 2"
-        let exe = ["C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe"]
-        let legacy = ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: exe)
-        let now = ZoneApp.identify(bundleID: wine, executable: copy, name: "Counter-Strike 2", arguments: exe)?.id
+        func legacy(_ exe: String) -> String? { ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: ["C:\\Games\\" + exe]) }
+        let old = ZoneApp(id: "wine:Counter-Strike 2", name: "Counter-Strike 2")
         let other = ZoneApp(id: "com.example.game", name: "Other")
-        let game = ZoneApp(id: "wine:cs2.exe", name: "Counter-Strike 2")
-        let remembered = [ZoneApp(id: "wine:Counter-Strike 2", name: "Counter-Strike 2"), other]
-        let moved = ZoneApp.movedOver(remembered, from: legacy, to: now)
-        let twice = ZoneApp.movedOver(remembered + [game], from: legacy, to: now)
-        let settled = ZoneApp.movedOver(moved ?? [], from: legacy, to: now) == nil
-        let steam = ZoneApp.legacyKey(bundleID: wine, executable: "/Users/me/Uncork/Steam", arguments: exe)
+        let remembered = [other, old]
+        let game = ZoneApp.entry(in: remembered, key: "wine:cs2.exe", legacy: legacy("cs2.exe"))
+        let launcher = ZoneApp.entry(in: remembered, key: "wine:launcher.exe", legacy: legacy("launcher.exe"))
+        let forgotten = ZoneApp.forgetting(remembered + [ZoneApp(id: "wine:cs2.exe", name: "Counter-Strike 2")],
+                                           key: "wine:cs2.exe", legacy: legacy("cs2.exe"))
+        let steam = ZoneApp.legacyKey(bundleID: wine, executable: "/Users/me/Uncork/Steam", arguments: ["C:\\Games\\cs2.exe"])
         let noExe = ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: [])
-        check("zones: a Wine game remembered by 1.1.1 moves over to its key now",
-              moved == [game, other] && twice == [other, game] && settled && steam == nil && noExe == nil,
-              "moved \(moved?.map(\.id) ?? []), remembered twice \(twice?.map(\.id) ?? []), settles \(settled), "
+        check("zones: a Wine game remembered by 1.1.1 still switches the zones on, and ⌃⌥G forgets it by both keys",
+              game == old && launcher == old && forgotten == [other] && steam == nil && noExe == nil,
+              "game \(game?.id ?? "-"), launcher \(launcher?.id ?? "-"), after ⌃⌥G \(forgotten.map(\.id)), "
                 + "Steam's copy \(steam ?? "-"), no .exe \(noExe ?? "-")")
     }
 
