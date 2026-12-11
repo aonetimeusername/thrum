@@ -466,9 +466,10 @@ final class GameZones {
             if changed { _set = newValue; owner = [:] }
             let active = _active
             lock.unlock()
-            // The old set's zones aren't looked at any more, so what they hold would stay held: let go of all of it
-            // once a tick under way (still on the old set) is done. The new set presses again from the next tick.
-            if changed && active { queue.sync {}; releaseAll() }
+            // The old set's zones aren't looked at any more, so what they hold would stay held: let go of all of it.
+            // On the zones queue: unlike switching off, the timer keeps running, and a tick that slipped in between
+            // could press a key after the release without it being on record. The new set presses from the next tick.
+            if changed && active { queue.sync { releaseAll() } }
         }
     }
     /// The gas is pressed: wake the texture stream for the engine hum.
