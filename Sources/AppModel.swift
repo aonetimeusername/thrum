@@ -244,13 +244,14 @@ final class AppModel: ObservableObject {
         engine.requireTouch = requireTouch
         engine.openMode = openMode
 
-        input.scroll.enabled = scrollOn
+        // Thrum switched off: no clicks, and no Accessibility queries either (page ends, buttons under the cursor).
+        input.scroll.enabled = enabled && scrollOn
         input.scroll.step = scrollStep
         input.scroll.strength = scrollStrength
         input.scroll.stopAtEnd = scrollStopAtEnd
         input.edges.enabled = edgesOn
         input.edges.strength = edgesStrength
-        input.hover.enabled = hoverOn
+        input.hover.enabled = enabled && hoverOn
         input.hover.strength = hoverStrength
         input.texture.enabled = textureOn && textureStyle == .ribs
         input.texture.step = textureStep
