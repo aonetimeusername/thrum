@@ -38,6 +38,9 @@ enum CLI {
                                       runs press travel over a --pressure-probe recording, motor still:
                                       how many steps would play, and how many land right before a click
       --two-finger-probe [wait s] [out.csv]  listen-only: waits for two fingers, records 25 s of per-finger force
+      --trackpads [seconds]           the multitouch devices Thrum sees (force sensors, motor); with seconds, keeps
+                                      watching and lists them again when a trackpad comes or goes. Reads only,
+                                      writes nothing to Thrum.log
       --zone-apps [name]              how game zones would remember each running app (bundle id, loader, .exe, key);
                                       with a name, only apps whose name or key contains it. Exit 1 if two
                                       different programs would share one key
@@ -77,6 +80,7 @@ enum CLI {
         case "--sand-ladder": return sandLadder(rest)
         case "--two-finger-probe": return twoFingerProbe(rest)
         case "--zone-apps": return zoneApps(rest.first)
+        case "--trackpads": return trackpads(Double(rest.first ?? "") ?? 0)
         case "--pressure-probe": return pressureProbe(rest)
         case "--pressure-replay": return pressureReplay(rest)
         case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
@@ -658,6 +662,47 @@ enum CLI {
         return 0
     }
 
+
+    /// The multitouch devices in the IORegistry; with seconds, keeps watching the way the app does and lists them
+    /// again after each change (switch a Magic Trackpad off and on meanwhile). The motor stays still.
+    private static func trackpads(_ seconds: Double) -> Int32 {
+        Log.toFile = false
+        func list() {
+            var iterator: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &iterator) == KERN_SUCCESS else {
+                print("can't read the IORegistry")
+                return
+            }
+            defer { IOObjectRelease(iterator) }
+            var count = 0
+            while case let service = IOIteratorNext(iterator), service != 0 {
+                defer { IOObjectRelease(service) }
+                func prop(_ key: String) -> Any? {
+                    IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                }
+                func yes(_ key: String) -> String { (prop(key) as? Bool) == true ? "yes" : "no" }
+                var entry: UInt64 = 0
+                IORegistryEntryGetRegistryEntryID(service, &entry)
+                count += 1
+                print("\(prop("Product") as? String ?? "?"): \((prop("MT Built-In") as? Bool) == true ? "built-in" : "external"), "
+                      + "force sensors \(yes("ForceSupported")), motor \(yes("ActuationSupported")), "
+                      + "multitouch id \((prop("Multitouch ID") as? NSNumber)?.uint64Value ?? 0), registry entry \(entry)")
+            }
+            if count == 0 { print("no multitouch devices") }
+        }
+        list()
+        guard seconds > 0 else { return 0 }
+        var known = MT.multitouchServices()
+        let watch = TrackpadWatch(startedWith: { known })
+        watch.onChange = {
+            known = MT.multitouchServices()
+            list()
+        }
+        watch.start()
+        print("watching for \(Int(seconds)) s")
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        return 0
+    }
 
     /// Is the force per finger, or one total shared out? Gas and brake on two thumbs need the first.
     /// What ⌃⌥G would remember for every running app, so a check can see that a game and Steam get different keys.

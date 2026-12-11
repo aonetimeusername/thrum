@@ -47,8 +47,13 @@ final class PressureEffect {
     static let stillSpeed = 8.0          // mm/s
     static let quietAfterPulse = 0.025   // s: a pulse shakes the force reading
 
-    /// Whether this trackpad has force sensors (IORegistry "ForceSupported").
-    static let forceSupported: Bool = {
+    /// Whether a trackpad with force sensors is there (IORegistry "ForceSupported"). Asked at start and again when
+    /// trackpads come or go (`refreshForceSupported`, main thread).
+    private(set) static var forceSupported = readForceSupported()
+
+    static func refreshForceSupported() { forceSupported = readForceSupported() }
+
+    private static func readForceSupported() -> Bool {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &iterator) == KERN_SUCCESS else { return false }
         defer { IOObjectRelease(iterator) }
@@ -59,7 +64,7 @@ final class PressureEffect {
             }
         }
         return false
-    }()
+    }
 
     private let lock = NSLock()
     private var _force: Float = 0

@@ -125,8 +125,13 @@ final class HapticEngine {
         listDevices = devices
     }
 
-    /// Checked once: the UI asks on every redraw.
-    lazy var isAvailable: Bool = MT.hapticsAvailable && !listDevices().isEmpty
+    /// Checked on first use and again when trackpads come or go (`refreshAvailability`): the UI asks on every redraw.
+    private(set) lazy var isAvailable: Bool = MT.hapticsAvailable && !listDevices().isEmpty
+
+    /// Main thread.
+    func refreshAvailability() {
+        isAvailable = MT.hapticsAvailable && !listDevices().isEmpty
+    }
 
     func start() {
         queue.async { self.prepare() }

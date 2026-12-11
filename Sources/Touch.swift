@@ -25,6 +25,8 @@ final class TouchMonitor {
     private(set) var surfaceMM = CGSize(width: 124.8, height: 76.8)
     private(set) var running = false
     private(set) var layoutLooksWrong = false
+    /// The multitouch devices in the IORegistry when the monitor last started: `TrackpadWatch` compares with them.
+    private(set) var services: Set<UInt64> = []
 
     /// Frame listeners, called on the multitouch thread. Keep them light.
     var onFrame: [([Finger], Double) -> Void] = []
@@ -49,7 +51,10 @@ final class TouchMonitor {
     }
 
     func start() {
-        guard !running, MT.touchAvailable, let list = MT.deviceCreateList!()?.takeRetainedValue() else {
+        guard !running else { return }
+        // Read before the device list: a trackpad turning up in between is then a change to pick up, not a miss.
+        services = MT.multitouchServices()
+        guard MT.touchAvailable, let list = MT.deviceCreateList!()?.takeRetainedValue() else {
             if !MT.touchAvailable { Log.write("touch: MultitouchSupport functions are missing") }
             return
         }
@@ -132,6 +137,81 @@ final class TouchMonitor {
                 return
             }
         }
+    }
+}
+
+/// Trackpads coming and going while Thrum runs: a Magic Trackpad switched on, or connecting over Bluetooth after
+/// Thrum started at login. IOKit tells when a multitouch device appears or goes; a second later, once it has
+/// settled, `check()` compares the devices in the IORegistry with the ones the touch monitor started with, and
+/// only a real difference calls `onChange`. The app also calls `check()` every minute, in case a notice is missed.
+final class TrackpadWatch {
+    static let shared = TrackpadWatch()
+
+    /// Called on main when the devices differ from the ones the touch monitor started with.
+    var onChange: (() -> Void)?
+
+    private let current: () -> Set<UInt64>
+    private let startedWith: () -> Set<UInt64>
+    private let settle: Double
+    private var port: IONotificationPortRef?
+    private var iterators: [io_iterator_t] = []
+    private var pending: DispatchWorkItem?
+
+    /// The self-test passes its own lists and a short wait.
+    init(current: @escaping () -> Set<UInt64> = MT.multitouchServices,
+         startedWith: @escaping () -> Set<UInt64> = { TouchMonitor.shared.services }, settle: Double = 1) {
+        self.current = current
+        self.startedWith = startedWith
+        self.settle = settle
+    }
+
+    /// Main thread.
+    func check() {
+        let now = current(), before = startedWith()
+        guard now != before else { return }
+        Log.write("touch: trackpads changed, \(before.count) → \(now.count) multitouch devices")
+        onChange?()
+    }
+
+    /// A notice from IOKit (main thread): Bluetooth brings a device up in steps, so wait for it to settle, then
+    /// check once for the whole burst.
+    func noticed() {
+        pending?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.check() }
+        pending = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + settle, execute: work)
+    }
+
+    func start() {
+        guard port == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        self.port = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        var found = 0
+        for type in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var iterator: io_iterator_t = 0
+            let result = IOServiceAddMatchingNotification(port, type, IOServiceMatching("AppleMultitouchDevice"), { me, iterator in
+                TrackpadWatch.drain(iterator)
+                guard let me else { return }
+                Unmanaged<TrackpadWatch>.fromOpaque(me).takeUnretainedValue().noticed()
+            }, me, &iterator)
+            guard result == KERN_SUCCESS else {
+                Log.write("touch: can't watch for trackpads (\(type): \(result))")
+                continue
+            }
+            iterators.append(iterator)
+            // Emptying the iterator arms the notice; the devices already there are not news.
+            let n = Self.drain(iterator)
+            if type == kIOFirstMatchNotification { found = n }
+        }
+        Log.write("touch: watching for trackpads, \(found) multitouch devices now")
+    }
+
+    @discardableResult
+    private static func drain(_ iterator: io_iterator_t) -> Int {
+        var n = 0
+        while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service); n += 1 }
+        return n
     }
 }
 

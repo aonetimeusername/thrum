@@ -66,6 +66,23 @@ enum MT {
     }
 
     /// Multitouch devices that report ActuationSupported, built-in first.
+    /// The multitouch devices in the IORegistry, by registry entry ID. A trackpad that drops off Bluetooth and comes
+    /// back is a new entry, even though it is the same trackpad: its old handles are dead.
+    static func multitouchServices() -> Set<UInt64> {
+        var result = Set<UInt64>()
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &iterator) == KERN_SUCCESS else {
+            return []
+        }
+        defer { IOObjectRelease(iterator) }
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            var id: UInt64 = 0
+            if IORegistryEntryGetRegistryEntryID(service, &id) == KERN_SUCCESS { result.insert(id) }
+        }
+        return result
+    }
+
     static func actuatorDevices() -> [ActuatorDevice] {
         var result: [ActuatorDevice] = []
         var iterator: io_iterator_t = 0

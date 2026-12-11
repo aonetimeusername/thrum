@@ -39,6 +39,7 @@ enum SelfTest {
         zonesFrom111()
         zoneAppsClashes()
         audioRetries()
+        trackpadsComeAndGo()
         updates()
         motorBudget()
         icons()
@@ -1556,6 +1557,42 @@ enum SelfTest {
         let failedEarlier = Updater.isDue(now: now, lastSuccess: now - 2 * day, lastAttempt: now - 4000)
         check("updates: due a day after a good answer, an hour after a failed one", !fresh && old && !justFailed && failedEarlier,
               "half a day old \(fresh), two days old \(old), failed half an hour ago \(justFailed), failed over an hour ago \(failedEarlier)")
+    }
+
+    /// A trackpad coming or going after the start is picked up once a burst of IOKit notices settles; notices with
+    /// nothing changed do nothing. A Force Touch motor that turns up later counts as there. Sets stand in for the
+    /// IORegistry and the motors, and nothing is opened: with the made-up motor only its presence is asked, since
+    /// starting, resetting or a pulse would hand its id to the real motor API.
+    private static func trackpadsComeAndGo() {
+        func spin(_ seconds: Double) {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { RunLoop.main.run(until: end) }
+        }
+        var registry: Set<UInt64> = [1], startedWith: Set<UInt64> = [1]
+        var reopened = 0
+        let watch = TrackpadWatch(current: { registry }, startedWith: { startedWith }, settle: 0.02)
+        watch.onChange = { reopened += 1; startedWith = registry }
+        for _ in 0..<5 { watch.noticed() }
+        spin(0.1)
+        let nothing = reopened
+        registry = [1, 7]
+        for _ in 0..<5 { watch.noticed() }
+        let rightAway = reopened
+        spin(0.1)
+        let connected = reopened - nothing
+        registry = [1, 9]   // dropped off Bluetooth and back: a new registry entry for the same trackpad
+        watch.check()
+        check("trackpads: one coming or going after the start is picked up, once per burst of notices",
+              nothing == 0 && rightAway == 0 && connected == 1 && reopened == 2,
+              "nothing changed \(nothing), before settling \(rightAway), connected \(connected), back again \(reopened - nothing - connected)")
+
+        var motors: [MT.ActuatorDevice] = []
+        let engine = HapticEngine(devices: { motors })
+        let before = engine.isAvailable
+        motors = [MT.ActuatorDevice(id: 0x5EED, product: "Magic Trackpad", builtIn: false)]
+        engine.refreshAvailability()
+        check("trackpads: a Force Touch trackpad connected after the start counts as there", !before && engine.isAvailable,
+              "before \(before), after \(engine.isAvailable)")
     }
 
     private static func motorBudget() {

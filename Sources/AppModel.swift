@@ -374,6 +374,8 @@ final class AppModel: ObservableObject {
             if AppModel.isZonesHotkey(e) { DispatchQueue.main.async { self?.toggleZonesHere() } }
         }
         TouchMonitor.shared.start()
+        TrackpadWatch.shared.onChange = { [weak self] in self?.reopenTrackpads() }
+        TrackpadWatch.shared.start()
         input.start()
         speaker.onStoppedBySelf = { [weak self] in self?.speakerOn = false }
         apply()
@@ -401,8 +403,7 @@ final class AppModel: ObservableObject {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Log.write("app: woke up, reopening the trackpad")
-            HapticEngine.shared.reset()
-            TouchMonitor.shared.restart()
+            self?.reopenTrackpads()
             // A little later: right after waking the network is often not back yet.
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
                 if self?.checkUpdates == true { self?.updater.checkIfDue() }
@@ -415,7 +416,19 @@ final class AppModel: ObservableObject {
             let s = HapticEngine.shared.stats
             let line = "stats: sent \(s.sent), no finger \(s.droppedNoTouch), busy \(s.droppedBusy), failed \(s.failed) \(s.lastError) | \(self.effectCounters) | touch frames \(TouchMonitor.shared.frames), events \(self.input.events)\(self.speaker.running ? ", speaker frames \(self.speaker.framesSent)" : "")\(self.sandCounters)\(self.pressCounters)\(self.zoneCounters)"
             if line != lastLogged { lastLogged = line; Log.write(line) }
+            TrackpadWatch.shared.check()   // in case IOKit's notice of a trackpad coming or going was missed
         }
+    }
+
+    /// After sleep, and when a trackpad comes or goes: touches and the motor are set up again, and whether there is
+    /// a Force Touch trackpad at all is asked again (the panel, the press travel and the zones depend on it).
+    private func reopenTrackpads() {
+        HapticEngine.shared.reset()
+        TouchMonitor.shared.restart()
+        HapticEngine.shared.refreshAvailability()
+        PressureEffect.refreshForceSupported()
+        objectWillChange.send()
+        apply()
     }
 
     /// Something that is switched on can't work until Accessibility is allowed.
