@@ -36,6 +36,7 @@ enum SelfTest {
         zonesStartRange()
         zoneAppsClashes()
         audioRetries()
+        updates()
         motorBudget()
         icons()
         print(failures == 0 ? "\nall good" : "\n\(failures) failed")
@@ -1462,6 +1463,33 @@ enum SelfTest {
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         check("speaker: a failed start turns the switch off instead of reopening the motor", opens == 1 && switchedOff == 1,
               "motor opened \(opens)×, switch turned off \(switchedOff)×")
+    }
+
+    /// Updates: a found update survives a failed check and a restart (while it is newer than the version running),
+    /// and checks come a day after a good answer and an hour after a failed one. Kept in a dictionary, not in the
+    /// app's settings; no request goes out.
+    private static func updates() {
+        var memory: [String: Any] = [:]
+        let store = Updater.Store(get: { memory[$0] }, set: { key, value in memory[key] = value })
+        let found = Updater.Release(version: "9.9", page: Updater.releasesPage)
+        let u = Updater(store: store, current: "1.1.3")
+        u.finish(.newer(found))
+        u.finish(.failed)
+        let kept = u.available == found
+        let restored = Updater(store: store, current: "1.1.3").available == found
+        let notNewer = Updater(store: store, current: "9.9").available == nil
+        u.finish(.upToDate)
+        let cleared = u.available == nil && Updater(store: store, current: "1.1.3").available == nil
+        check("updates: a found update survives a failed check and a restart", kept && restored && notNewer && cleared,
+              "after a failed check \(kept), after a restart \(restored), gone on that version \(notNewer), gone after an up-to-date answer \(cleared)")
+
+        let day = 24 * 3600.0, now = 10 * day
+        let fresh = Updater.isDue(now: now, lastSuccess: now - day / 2, lastAttempt: now - day / 2)
+        let old = Updater.isDue(now: now, lastSuccess: now - 2 * day, lastAttempt: -.infinity)
+        let justFailed = Updater.isDue(now: now, lastSuccess: now - 2 * day, lastAttempt: now - 1800)
+        let failedEarlier = Updater.isDue(now: now, lastSuccess: now - 2 * day, lastAttempt: now - 4000)
+        check("updates: due a day after a good answer, an hour after a failed one", !fresh && old && !justFailed && failedEarlier,
+              "half a day old \(fresh), two days old \(old), failed half an hour ago \(justFailed), failed over an hour ago \(failedEarlier)")
     }
 
     private static func motorBudget() {

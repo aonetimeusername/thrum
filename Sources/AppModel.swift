@@ -374,6 +374,8 @@ final class AppModel: ObservableObject {
             guard let self, self.persist else { return }
             let due = UncorkPromo.cardDue()
             if self.showUncorkCard != due { self.showUncorkCard = due }
+            // A Mac that never sleeps checks once a day too, and a failed check is tried again an hour later.
+            if self.checkUpdates { self.updater.checkIfDue() }
         }
 
         let center = NSWorkspace.shared.notificationCenter
@@ -381,7 +383,10 @@ final class AppModel: ObservableObject {
             Log.write("app: woke up, reopening the trackpad")
             HapticEngine.shared.reset()
             TouchMonitor.shared.restart()
-            if self?.checkUpdates == true { self?.updater.checkIfDue() }
+            // A little later: right after waking the network is often not back yet.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+                if self?.checkUpdates == true { self?.updater.checkIfDue() }
+            }
         }
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refreshStats() }
         var lastLogged = ""
