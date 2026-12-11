@@ -34,6 +34,7 @@ enum SelfTest {
         zonesEditorPreview()
         zonesLockKnockAfterPause()
         zonesStartRange()
+        zonesGameToGame()
         zoneAppsClashes()
         audioRetries()
         updates()
@@ -1361,6 +1362,29 @@ enum SelfTest {
         let a = UInt16(kVK_ANSI_A)
         let events = r.log.filter { $0.code == a }.map { $0.down ? "down" : "up" }
         check(name, events.last == "up" && !g.holdsSomething, "\(events)")
+    }
+
+    /// Straight from one remembered game into another, what the first game held is let go at the switch.
+    private static func zonesGameToGame() {
+        let g = GameZones()
+        let r = ZoneRecorder()
+        g.output = r; g.player = { _, _ in }; g.usesTimer = false
+        g.calibrate(click: 120, deep: 549)
+        g.set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        let a = UInt16(kVK_ANSI_A)
+        g.setActive(true)
+        for _ in 0..<10 {
+            g.process([Finger(id: 1, state: 4, x: 0.15, y: 0.5, size: 1, pressure: 125)], at: r.now, surface: surface)
+            g.tick(at: r.now); r.now += 0.004
+        }
+        let pressed = r.log.last(where: { $0.code == a })?.down == true
+        if AppModel.switchesGame(from: "wine:one.exe", to: "wine:two.exe") { g.setActive(false) }
+        g.setActive(true)
+        let released = r.log.last(where: { $0.code == a })?.down == false
+        let same = AppModel.switchesGame(from: "wine:one.exe", to: "wine:one.exe") || AppModel.switchesGame(from: nil, to: "wine:one.exe")
+        check("zones: straight from one remembered game into another lets go of what the first held", pressed && released && !same,
+              "A down in the first game \(pressed), let go at the switch \(released), restarts for the same game or from none \(same)")
+        g.setActive(false)
     }
 
     /// ⌃⌥G works with Caps Lock on, but not on key repeat or with ⌘ or ⇧ held as well.

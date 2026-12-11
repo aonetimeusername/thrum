@@ -108,6 +108,8 @@ final class AppModel: ObservableObject {
         didSet { if persist, let d = try? JSONEncoder().encode(zoneApps) { defaults.set(d, forKey: "zoneApps") }; apply() }
     }
     @Published private(set) var zonesActive = false
+    /// The remembered game the zones are on for, nil while they are off.
+    private var zonesGame: String?
 
     @Published var hasSeenWelcome: Bool { didSet { if persist { defaults.set(hasSeenWelcome, forKey: "hasSeenWelcome") } } }
     @Published var checkUpdates: Bool { didSet { if persist { defaults.set(checkUpdates, forKey: "checkUpdates") }; if checkUpdates && started { updater.checkIfDue() } } }
@@ -172,8 +174,18 @@ final class AppModel: ObservableObject {
     /// Zones on exactly while a remembered game is in front.
     func refreshZones() {
         let front = NSWorkspace.shared.frontmostApplication.flatMap(ZoneApp.of)
-        let want = enabled && zonesOn && (front.map { f in zoneApps.contains { $0.id == f.id } } ?? false)
-        setZonesActive(want)
+        let game = front.flatMap { f in zoneApps.contains { $0.id == f.id } ? f.id : nil }
+        let next = enabled && zonesOn ? game : nil
+        if Self.switchesGame(from: zonesGame, to: next) { setZonesActive(false) }
+        zonesGame = next
+        setZonesActive(next != nil)
+    }
+
+    /// Straight from one remembered game into another the zones go off and on again, so nothing held in the first
+    /// game (a key, a button, a steering offset) carries into the second.
+    static func switchesGame(from current: String?, to next: String?) -> Bool {
+        guard let current, let next else { return false }
+        return current != next
     }
 
     private func setZonesActive(_ on: Bool) {
