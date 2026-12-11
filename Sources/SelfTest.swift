@@ -1805,6 +1805,51 @@ enum SelfTest {
         check("zones: a junk frame doesn't take a finger off its zone", stillA && !spaceDown,
               "A still held \(stillA), Space pressed \(spaceDown)")
 
+        // Junk that keeps coming: after 0.1 s everything is let go and the finger is forgotten. The next clean
+        // frame starts over: the same finger id over Space presses Space, not the A it held before.
+        let lost = GameZones()
+        let lr = ZoneRecorder()
+        lost.output = lr; lost.player = { _, _ in }; lost.usesTimer = false
+        lost.calibrate(click: 120, deep: 549)
+        lost.set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        lost.setActive(true)
+        func touch(_ x: Float, _ force: Float = 125) {
+            lost.process([Finger(id: 1, state: 4, x: x, y: 0.5, size: 1, pressure: force)], at: lr.now, surface: surface)
+            lost.tick(at: lr.now); lr.now += 0.004
+        }
+        for _ in 0..<10 { touch(0.15) }
+        for _ in 0..<38 { touch(0.15, .nan) }   // 152 ms of junk
+        let letGo = lr.log.last(where: { $0.code == keyA })?.down == false
+        for _ in 0..<10 { touch(0.5) }
+        let aAgain = lr.log.last(where: { $0.code == keyA })?.down == true
+        let spaceHeld = lr.log.last(where: { $0.code == space })?.down == true
+        lost.setActive(false)
+        check("zones: junk that keeps coming lets go after 0.1 s, and the next clean frame starts over",
+              letGo && !aAgain && spaceHeld, "A let go \(letGo), A pressed again \(aAgain), Space held \(spaceHeld)")
+
+        // Switched off while A is held, a junk frame while off, switched on again: nothing is pressed until a
+        // finger comes back.
+        let off = GameZones()
+        let wr = ZoneRecorder()
+        off.output = wr; off.player = { _, _ in }; off.usesTimer = false
+        off.calibrate(click: 120, deep: 549)
+        off.set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        off.setActive(true)
+        for _ in 0..<10 {
+            off.process([Finger(id: 1, state: 4, x: 0.15, y: 0.5, size: 1, pressure: 125)], at: wr.now, surface: surface)
+            off.tick(at: wr.now); wr.now += 0.004
+        }
+        off.setActive(false)
+        off.process([Finger(id: 1, state: 4, x: 0.15, y: 0.5, size: 1, pressure: .nan)], at: wr.now, surface: surface)
+        wr.now += 0.004
+        off.setActive(true)
+        let aDowns = wr.log.filter { $0.code == keyA && $0.down }.count
+        off.tick(at: wr.now)
+        let pressedOnReturn = wr.log.filter { $0.code == keyA && $0.down }.count > aDowns
+        off.setActive(false)
+        check("zones: a junk frame while switched off doesn't keep a finger for when they come back on",
+              aDowns == 1 && !pressedOnReturn, "A pressed \(aDowns)× while held, again on coming back \(pressedOnReturn)")
+
         let cx = 62.4, cy = 38.4
         let pinch = GestureEffect()
         var ticksBefore = 0, ticksFromJunk = 0

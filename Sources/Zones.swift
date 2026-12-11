@@ -540,16 +540,23 @@ final class GameZones {
     func process(_ fingers: [Finger], at now: Double, surface: CGSize) {
         var feel: [(Waveform, Double)] = []
         lock.lock()
-        // Junk in the frame (see Finger.isSane): the whole frame is left out, as if it never came. Leaving out only
-        // the bad finger would cost it its zone, and the next frame would press whatever lies under it now (a pedal
-        // changing without a lift). Junk that keeps coming looks like no frames at all: everything goes after 0.1 s.
-        guard !fingers.contains(where: { $0.state >= 1 && $0.state <= 5 && !$0.isSane }) else { lock.unlock(); return }
-        lastFrame = now
         guard _active || _previewing else {
-            dots = []; levels = [:]; owner = [:]; lastPos = [:]; stick = [:]; steerSide = [:]; steerAtLock = []
+            lastFrame = now
+            forgetFingers()
             lock.unlock()
             return
         }
+        // Junk in the frame (see Finger.isSane): the whole frame is left out, as if it never came. Leaving out only
+        // the bad finger would cost it its zone, and the next frame would press whatever lies under it now (a pedal
+        // changing without a lift). Junk that keeps coming looks like no frames at all: the tick lets everything go
+        // after 0.1 s, and from then on the fingers are forgotten too, so the next clean frame starts over like a
+        // new touch instead of pressing what a finger held before.
+        if fingers.contains(where: { $0.state >= 1 && $0.state <= 5 && !$0.isSane }) {
+            if now - lastFrame >= 0.1 { forgetFingers() }
+            lock.unlock()
+            return
+        }
+        lastFrame = now
         let zones = _set.zones
         let width = Double(surface.width), height = Double(surface.height)
         var seen = Set<Int32>()
@@ -605,6 +612,11 @@ final class GameZones {
         stick = newStick
         lock.unlock()
         for (wave, strength) in feel { player(wave, strength) }
+    }
+
+    /// Every finger and what it was doing, forgotten. With the lock held.
+    private func forgetFingers() {
+        dots = []; levels = [:]; owner = [:]; lastPos = [:]; stick = [:]; steerSide = [:]; steerAtLock = []
     }
 
     /// Steering you can feel without looking: a tick coming back to straight, a knock at full lock.
