@@ -14,6 +14,13 @@ struct Finger {
     var pressure: Float = 0
 }
 
+extension Finger {
+    /// Within what a trackpad reports. A frame read wrong (a new macOS changing the record) gives NaN or huge
+    /// numbers, and the touch monitor lets such frames through until it has seen 50: whoever turns a position or a
+    /// force into a step count, a mouse move or a learned threshold skips a finger that isn't sane.
+    var isSane: Bool { x > -0.2 && x < 1.2 && y > -0.2 && y < 1.2 && abs(pressure) < 10_000 }
+}
+
 /// Raw finger data straight from the trackpad (no permission needed).
 /// Record layout (96 bytes): id +16, state +20, normalized x/y +32/+36 and their velocity +40/+44,
 /// capacitance total +48, force +52, angle +56, ellipse axes +60/+64, position in mm +68/+72, density +92.

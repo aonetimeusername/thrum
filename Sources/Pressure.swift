@@ -150,6 +150,8 @@ final class PressureEffect {
             lock.unlock()
             return
         }
+        // Junk in the frame (see Finger.isSane): a force like that would be learned as the click.
+        guard f.isSane else { lock.unlock(); return }
         if let l = last, l.id == f.id, now - l.t > 0, now - l.t < 0.05 {
             let dt = now - l.t
             let dx = Double(f.x - l.x) * surface.width, dy = Double(f.y - l.y) * surface.height

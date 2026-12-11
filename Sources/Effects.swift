@@ -171,13 +171,13 @@ final class GestureEffect {
     private func processPair(_ fingers: [Finger], now: Double, surface: CGSize, play: Bool) {
         guard zoomEnabled, fingers.count == 2 else { pair = nil; return }
         let sorted = fingers.sorted { $0.id < $1.id }
+        // Junk in a frame (see Finger.isSane) ends the pair: it would make a step count that stops the app.
+        guard sorted.allSatisfy(\.isSane) else { pair = nil; return }
         let a = point(sorted[0], surface), b = point(sorted[1], surface)
         let ids = (sorted[0].id, sorted[1].id)
         let distance = hypot(b.x - a.x, b.y - a.y)
         let angle = atan2(b.y - a.y, b.x - a.x)
         let centroid = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
-        // Junk in a frame (see TouchMonitor) ends the pair: a step count that isn't a number would stop the app.
-        guard distance.isFinite, angle.isFinite, centroid.x.isFinite, centroid.y.isFinite else { pair = nil; return }
 
         if pair == nil || pair! != ids {
             pair = ids

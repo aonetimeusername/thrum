@@ -1662,11 +1662,12 @@ enum SelfTest {
         }
         for i in 0..<10 { frame(0.3 + mm * Float(i)) }
         let before = r.moved.x
+        frame(1e30)   // first, while the finger owns the camera
         frame(.nan)
         for i in 10..<20 { frame(0.3 + mm * Float(i)) }
         g.setActive(false)
-        check("zones: a junk frame doesn't stick in the camera", r.moved.x.isFinite && r.moved.x > before,
-              String(format: "dx %.0f before the junk frame, %.0f after", before, r.moved.x))
+        check("zones: a junk frame doesn't stick in the camera", r.moved.x.isFinite && r.moved.x > before && r.moved.x < 1000,
+              String(format: "dx %.0f before the junk frames, %.0f after", before, r.moved.x))
 
         let cx = 62.4, cy = 38.4
         let pinch = GestureEffect()
@@ -1674,11 +1675,19 @@ enum SelfTest {
         for i in 0...60 {
             let d = 20 + 40 * Double(i) / 60
             var second = finger(2, cx + d / 2, cy)
-            if i == 30 { ticksBefore = pinch.zoomTicks; second.x = .nan }
+            if i == 30 { ticksBefore = pinch.zoomTicks; second.x = 1e30 }   // first, while the pair is a gesture
+            if i == 31 { second.x = .nan }
             pinch.process([finger(1, cx - d / 2, cy), second], now: Double(i) * 0.008, surface: surface, play: false)
         }
-        check("gestures: a junk frame in a pinch ends it quietly, and the pinch carries on", pinch.zoomTicks > ticksBefore,
-              "\(ticksBefore) zoom ticks before the junk frame, \(pinch.zoomTicks) in all")
+        check("gestures: a junk frame in a pinch ends it quietly, and the pinch carries on",
+              pinch.zoomTicks > ticksBefore && pinch.zoomTicks < 20, "\(ticksBefore) zoom ticks before the junk frames, \(pinch.zoomTicks) in all")
+
+        // A junk force is not learned as the click.
+        let press = PressureEffect()
+        press.process([Finger(id: 1, state: 4, x: 0.5, y: 0.4, size: 1, pressure: 1e30)], at: 1, surface: surface)
+        press.noteClick(at: 1.001)
+        check("press: a junk force is not learned as the click", press.clickSamples == 0 && press.clickThreshold < 1000,
+              "\(press.clickSamples) samples, threshold \(press.clickThreshold)")
     }
 
     private static func motorBudget() {

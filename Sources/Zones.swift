@@ -354,7 +354,7 @@ final class SystemZoneOutput: ZoneOutput {
     private var leftDown = false
 
     func mouseMove(dx: Double, dy: Double) {
-        guard dx.isFinite, dy.isFinite else { return }   // Int64(_:) would stop the app
+        guard abs(dx) < 100_000, abs(dy) < 100_000 else { return }   // NaN or junk: Int64(_:) would stop the app
         let at = CGEvent(source: nil)?.location ?? .zero
         var to = CGPoint(x: at.x + dx, y: at.y + dy)
         let screens = Self.displaysBounds()
@@ -553,9 +553,8 @@ final class GameZones {
         var newStick: [UUID: (x: Double, y: Double)] = [:]
         for f in fingers where f.state >= 1 && f.state <= 5 {
             let x = Double(f.x), yTop = 1 - Double(f.y)
-            // A frame with junk in it (a new macOS reading the record wrong) is let through a while by the touch
-            // monitor; a position or force that isn't a number would stick in the camera for good.
-            guard x.isFinite, yTop.isFinite, f.pressure.isFinite else { continue }
+            // Junk in the frame (see Finger.isSane) would stick in the camera for good.
+            guard f.isSane else { continue }
             // A palm on the very edge is not a finger (it set the thumb probe off once).
             if owner[f.id] == nil, x < 0.02 || x > 0.98 || yTop < 0.015 || yTop > 0.985 { continue }
             seen.insert(f.id)
