@@ -80,7 +80,7 @@ enum CLI {
         case "--sand-ladder": return sandLadder(rest)
         case "--two-finger-probe": return twoFingerProbe(rest)
         case "--zone-apps": return zoneApps(rest.first)
-        case "--trackpads": return trackpads(Double(rest.first ?? "") ?? 0)
+        case "--trackpads": return trackpads(rest.first)
         case "--pressure-probe": return pressureProbe(rest)
         case "--pressure-replay": return pressureReplay(rest)
         case "--render-panel": return Render.panel(to: rest.first ?? "panel.png")
@@ -665,7 +665,16 @@ enum CLI {
 
     /// The multitouch devices in the IORegistry; with seconds, keeps watching the way the app does and lists them
     /// again after each change (switch a Magic Trackpad off and on meanwhile). The motor stays still.
-    private static func trackpads(_ seconds: Double) -> Int32 {
+    private static func trackpads(_ arg: String?) -> Int32 {
+        var seconds = 0.0
+        if let arg {
+            // Int(seconds) below stops the app on infinity or NaN.
+            guard let s = Double(arg), s.isFinite, s >= 0, s <= 86_400 else {
+                print("--trackpads [seconds]: seconds from 0 to 86400, not \(arg)")
+                return 2
+            }
+            seconds = s
+        }
         Log.toFile = false
         func list() {
             var iterator: io_iterator_t = 0
