@@ -1724,6 +1724,19 @@ enum SelfTest {
         check("trackpads: the minute's check doesn't take the place of a notice still settling",
               beforeSettling == 0 && opens == 3, "opened \(beforeSettling)× before settling, \(opens)× in all")
 
+        // The same while a trackpad really changed: the minute's check doesn't open it before the notice settles.
+        registry = [1, 2]; startedWith = [1]
+        running = 1; opens = 0
+        let changing = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { running },
+                                     settle: 0.3, retries: [0.05, 0.05])
+        changing.onChange = { opens += 1; startedWith = registry }
+        changing.noticed()
+        changing.check()   // the minute's check, right after the notice
+        let beforeSettled = opens
+        spin(0.6)
+        check("trackpads: the minute's check leaves a change to the notice still settling",
+              beforeSettled == 0 && opens == 3, "opened \(beforeSettled)× before settling, \(opens)× in all")
+
         // The IORegistry can't be read for a moment while a try waits: the tries go on.
         registry = [1, 2]; startedWith = [1]
         running = 1; opens = 0
