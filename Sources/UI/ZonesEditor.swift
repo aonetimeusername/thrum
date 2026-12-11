@@ -85,7 +85,10 @@ struct ZonesEditorView: View {
                 }
                 .frame(width: 420)
                 if zones.indices.contains(selected) {
+                    // A new section gets a new inspector: a key field still waiting for a key would otherwise
+                    // outlive the switch and write the key into the section chosen before.
                     ZoneInspector(zone: zoneBinding(selected), index: selected, count: zones.count)
+                        .id(zones[selected].id)
                         .frame(width: 250)
                 }
             }
