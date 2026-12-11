@@ -1639,7 +1639,7 @@ enum SelfTest {
         }
         var registry: Set<UInt64> = [1], startedWith: Set<UInt64> = [1]
         var reopened = 0
-        let watch = TrackpadWatch(current: { registry }, startedWith: { startedWith }, settle: 0.02)
+        let watch = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { registry.count }, settle: 0.02)
         watch.onChange = { reopened += 1; startedWith = registry }
         for _ in 0..<5 { watch.noticed() }
         spin(0.1)
@@ -1654,6 +1654,25 @@ enum SelfTest {
         check("trackpads: one coming or going after the start is picked up, once per burst of notices",
               nothing == 0 && rightAway == 0 && connected == 1 && reopened == 2,
               "nothing changed \(nothing), before settling \(rightAway), connected \(connected), back again \(reopened - nothing - connected)")
+
+        // MultitouchSupport not ready for the new trackpad when the change is noticed: opened again twice, then
+        // left alone. One that starts on the second try isn't opened a third time.
+        registry = [1]; startedWith = [1]
+        var running = 1, opens = 0
+        let slow = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { running },
+                                 settle: 0.01, retries: [0.03, 0.03])
+        slow.onChange = { opens += 1; startedWith = registry }
+        registry = [1, 7]
+        slow.check()
+        spin(0.2)
+        let never = opens
+        opens = 0
+        slow.onChange = { opens += 1; startedWith = registry; if opens == 2 { running = 2 } }
+        registry = [1, 8]
+        slow.check()
+        spin(0.2)
+        check("trackpads: one that doesn't start right away is opened again twice, then left alone", never == 3 && opens == 2,
+              "never starting: opened \(never)×, starting on the second try: \(opens)×")
 
         var motors: [MT.ActuatorDevice] = []
         let engine = HapticEngine(devices: { motors })

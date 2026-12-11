@@ -702,7 +702,7 @@ enum CLI {
         list()
         guard seconds > 0 else { return 0 }
         var known = MT.multitouchServices()
-        let watch = TrackpadWatch(startedWith: { known })
+        let watch = TrackpadWatch(startedWith: { known }, started: { known.count })
         watch.onChange = {
             known = MT.multitouchServices()
             list()

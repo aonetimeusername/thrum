@@ -34,6 +34,8 @@ final class TouchMonitor {
     private(set) var layoutLooksWrong = false
     /// The multitouch devices in the IORegistry when the monitor last started: `TrackpadWatch` compares with them.
     private(set) var services: Set<UInt64> = []
+    /// How many of them started without an error then.
+    private(set) var devicesStarted = 0
 
     /// Frame listeners, called on the multitouch thread. Keep them light.
     var onFrame: [([Finger], Double) -> Void] = []
@@ -61,6 +63,7 @@ final class TouchMonitor {
         guard !running else { return }
         // Read before the device list: a trackpad turning up in between is then a change to pick up, not a miss.
         services = MT.multitouchServices()
+        devicesStarted = 0
         guard MT.touchAvailable, let list = MT.deviceCreateList!()?.takeRetainedValue() else {
             if !MT.touchAvailable { Log.write("touch: MultitouchSupport functions are missing") }
             return
@@ -74,6 +77,7 @@ final class TouchMonitor {
             MT.registerContact!(dev, touchFrameCallback)
             let result = MT.deviceStart!(dev, 0)
             devices.append(dev)
+            if result == 0 { devicesStarted += 1 }
             Log.write("touch: device \(i) started (\(MT.describe(result)))")
         }
         running = !devices.isEmpty
@@ -86,6 +90,7 @@ final class TouchMonitor {
         }
         devices.removeAll()
         deviceList = nil
+        devicesStarted = 0
         running = false
     }
 
@@ -159,17 +164,27 @@ final class TrackpadWatch {
 
     private let current: () -> Set<UInt64>
     private let startedWith: () -> Set<UInt64>
+    private let started: () -> Int
     private let settle: Double
+    private let retries: [Double]
     private var port: IONotificationPortRef?
     private var iterators: [io_iterator_t] = []
     private var pending: DispatchWorkItem?
+    private var retry: DispatchWorkItem?
 
-    /// The self-test passes its own lists and a short wait.
+    /// The self-test passes its own lists and short waits. `retries`: after a change, if fewer devices started than
+    /// the IORegistry lists (MultitouchSupport may not be ready for a new trackpad yet), how long to wait before
+    /// each new try: 3 s, then 7 s more. Then it's left until the next change or wake, so a Mac where the two never
+    /// agree isn't restarted over and over.
     init(current: @escaping () -> Set<UInt64> = MT.multitouchServices,
-         startedWith: @escaping () -> Set<UInt64> = { TouchMonitor.shared.services }, settle: Double = 1) {
+         startedWith: @escaping () -> Set<UInt64> = { TouchMonitor.shared.services },
+         started: @escaping () -> Int = { TouchMonitor.shared.devicesStarted },
+         settle: Double = 1, retries: [Double] = [3, 7]) {
         self.current = current
         self.startedWith = startedWith
+        self.started = started
         self.settle = settle
+        self.retries = retries
     }
 
     /// Main thread.
@@ -177,7 +192,23 @@ final class TrackpadWatch {
         let now = current(), before = startedWith()
         guard now != before else { return }
         Log.write("touch: trackpads changed, \(before.count) → \(now.count) multitouch devices")
+        reopen(then: retries)
+    }
+
+    private func reopen(then waits: [Double]) {
+        retry?.cancel()
+        retry = nil
         onChange?()
+        let listed = current().count, running = started()
+        guard running < listed else { return }
+        guard let wait = waits.first else {
+            Log.write("touch: \(running) of \(listed) multitouch devices started, left until the next change or wake")
+            return
+        }
+        Log.write("touch: \(running) of \(listed) multitouch devices started, trying again in \(String(format: "%g", wait)) s")
+        let work = DispatchWorkItem { [weak self] in self?.reopen(then: Array(waits.dropFirst())) }
+        retry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
     /// A notice from IOKit (main thread): Bluetooth brings a device up in steps, so wait for it to settle, then
