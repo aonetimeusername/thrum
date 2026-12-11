@@ -76,7 +76,9 @@ final class PressureEffect {
     private var armedDeep = true
     private var lastOwnPulse = -10.0
     private var recent: [(t: Double, f: Float)] = []
-    private var pending: (pre: Bool, index: Int, at: Double)?
+    /// Steps crossed and waiting to be confirmed, oldest first. A step crossed while another still waits used to be
+    /// dropped; now it plays after it, `confirm` later at the earliest, so the two are felt apart.
+    private var pending: [(pre: Bool, index: Int, at: Double)] = []
     private var _stepsPlayed = 0, _deepPlayed = 0
 
     var force: Float { lock.lock(); defer { lock.unlock() }; return _force }
@@ -128,7 +130,7 @@ final class PressureEffect {
         lock.lock()
         lastFrameAt = now
         guard fingers.count == 1, let f = fingers.first else {
-            _force = 0; rate = 0; speed = 0; last = nil; history = 0; recent = []; pending = nil
+            _force = 0; rate = 0; speed = 0; last = nil; history = 0; recent = []; pending = []
             armedPre = armedPre.map { _ in true }; armedPost = armedPost.map { _ in true }; armedDeep = true
             lock.unlock()
             return
@@ -160,21 +162,22 @@ final class PressureEffect {
 
         // A step plays only after the press has stayed slow for `confirm`: a quick click would
         // otherwise get it 20–45 ms before the system's own click and smear into it.
-        if let p = pending {
+        // A quick click, a slide or easing off cancels what waits; the oldest step left plays once confirmed.
+        pending.removeAll { p in
             let level = p.pre ? pre[min(p.index, pre.count - 1)] : (post.isEmpty ? .infinity : post[min(p.index, post.count - 1)])
             let tooFast = rise > (p.pre ? Self.slowRise : Self.slowDeepRise)
-            if force < level - release / 2 || tooFast || speed >= Self.stillSpeed || (p.pre && force >= t1 * 0.95) {
-                pending = nil
-            } else if now - p.at >= Self.confirm {
-                toPlay.append((p.pre ? .step : .deepStep, strength))
-                pending = nil
-            }
+            return force < level - release / 2 || tooFast || speed >= Self.stillSpeed || (p.pre && force >= t1 * 0.95)
+        }
+        if let p = pending.first, now - p.at >= Self.confirm {
+            toPlay.append((p.pre ? .step : .deepStep, strength))
+            pending.removeFirst()
+            if !pending.isEmpty { pending[0].at = max(pending[0].at, now) }
         }
         for (i, level) in pre.enumerated() {
             if armedPre[i], force >= level {
                 armedPre[i] = false
                 let timeToClick = (t1 - force) / max(rise, 1)
-                if enabled, settled, pending == nil, rise < Self.slowRise, timeToClick > 0.08 { pending = (true, i, now) }
+                if enabled, settled, rise < Self.slowRise, timeToClick > 0.08 { pending.append((true, i, now)) }
             } else if !armedPre[i], force < level - release {
                 armedPre[i] = true
             }
@@ -183,7 +186,7 @@ final class PressureEffect {
             for (i, level) in post.enumerated() {
                 if armedPost[i], force >= level {
                     armedPost[i] = false
-                    if enabled, settled, pending == nil, rise < Self.slowDeepRise { pending = (false, i, now) }
+                    if enabled, settled, rise < Self.slowDeepRise { pending.append((false, i, now)) }
                 } else if !armedPost[i], force < level - release {
                     armedPost[i] = true
                 }
@@ -207,7 +210,7 @@ final class PressureEffect {
     /// The system click went down (global monitor). Learns the click threshold from the force now.
     func noteClick(at now: Double) {
         lock.lock(); defer { lock.unlock() }
-        if pending?.pre == true { pending = nil }
+        pending.removeAll { $0.pre }
         guard learnsClicks, now - lastFrameAt < 0.03, _force >= Self.minClick else { return }
         clickForces.append(_force)
         if clickForces.count > 15 { clickForces.removeFirst() }

@@ -906,6 +906,13 @@ enum SelfTest {
         _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 125, ms: 500) + ramp(125, 0, ms: 200))
         check("press: a slow press plays both steps before the click", count == 2, "\(count)")
 
+        // Three steps at ~400 units a second: the second is crossed while the first still waits to be confirmed.
+        // Both play, one after the other (the third sits too close to the click to play at this speed).
+        count = 0
+        e = PressureEffect(); e.enabled = true; e.steps = 3; e.player = { _, _ in count += 1 }
+        _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 120, ms: 275) + ramp(120, 120, ms: 200) + ramp(120, 0, ms: 200))
+        check("press: a step crossed while another waits to be confirmed still plays", count == 2, "\(count) steps")
+
         count = 0
         e = PressureEffect(); e.enabled = true; e.steps = 2; e.player = { _, _ in count += 1 }
         _ = run(e, ramp(10, 10, ms: 60) + ramp(10, 125, ms: 500, dx: 0.3) + ramp(125, 0, ms: 200))
