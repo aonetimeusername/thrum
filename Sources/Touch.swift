@@ -62,7 +62,7 @@ final class TouchMonitor {
     func start() {
         guard !running else { return }
         // Read before the device list: a trackpad turning up in between is then a change to pick up, not a miss.
-        services = MT.multitouchServices()
+        services = MT.multitouchServices() ?? services   // can't be read just now: the last ones known
         devicesStarted = 0
         guard MT.touchAvailable, let list = MT.deviceCreateList!()?.takeRetainedValue() else {
             if !MT.touchAvailable { Log.write("touch: MultitouchSupport functions are missing") }
@@ -162,7 +162,7 @@ final class TrackpadWatch {
     /// Called on main when the devices differ from the ones the touch monitor started with.
     var onChange: (() -> Void)?
 
-    private let current: () -> Set<UInt64>
+    private let current: () -> Set<UInt64>?
     private let startedWith: () -> Set<UInt64>
     private let started: () -> Int
     private let settle: Double
@@ -177,7 +177,7 @@ final class TrackpadWatch {
     /// the IORegistry lists (MultitouchSupport may not be ready for a new trackpad yet), how long to wait before
     /// each new try: 3 s, then 7 s more. Then it's left until the next change or wake, so a Mac where the two never
     /// agree isn't restarted over and over.
-    init(current: @escaping () -> Set<UInt64> = MT.multitouchServices,
+    init(current: @escaping () -> Set<UInt64>? = MT.multitouchServices,
          startedWith: @escaping () -> Set<UInt64> = { TouchMonitor.shared.services },
          started: @escaping () -> Int = { TouchMonitor.shared.devicesStarted },
          settle: Double = 1, retries: [Double] = [3, 7]) {
@@ -190,7 +190,8 @@ final class TrackpadWatch {
 
     /// Main thread.
     func check() {
-        let now = current(), before = startedWith()
+        guard let now = current() else { return }   // the IORegistry can't be read just now: the next check will
+        let before = startedWith()
         let noticed = noticeSinceCheck
         noticeSinceCheck = false
         if now != before {
@@ -209,18 +210,20 @@ final class TrackpadWatch {
         retry?.cancel()
         retry = nil
         onChange?()
-        let listed = current().count, running = started()
-        guard running < listed else { return }
+        // When the IORegistry can't be read just now, the tries go on: giving up could leave a trackpad unopened.
+        let running = started(), listed = current()?.count
+        if let listed, running >= listed { return }
+        let of = listed.map { "\($0)" } ?? "?"
         guard let wait = waits.first else {
-            Log.write("touch: \(running) of \(listed) multitouch devices started, left until the next change or wake")
+            Log.write("touch: \(running) of \(of) multitouch devices started, left until the next change or wake")
             return
         }
-        Log.write("touch: \(running) of \(listed) multitouch devices started, trying again in \(String(format: "%g", wait)) s")
+        Log.write("touch: \(running) of \(of) multitouch devices started, trying again in \(String(format: "%g", wait)) s")
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.retry = nil
             // Waking, or another change, may have started them all in the meantime.
-            guard self.started() < self.current().count else { return }
+            if let listed = self.current()?.count, self.started() >= listed { return }
             self.reopen(then: Array(waits.dropFirst()))
         }
         retry = work

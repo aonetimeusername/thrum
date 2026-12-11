@@ -65,14 +65,14 @@ enum MT {
         var description: String { "\(product) [\(builtIn ? "built-in" : "external")] id=\(id)" }
     }
 
-    /// Multitouch devices that report ActuationSupported, built-in first.
     /// The multitouch devices in the IORegistry, by registry entry ID. A trackpad that drops off Bluetooth and comes
-    /// back is a new entry, even though it is the same trackpad: its old handles are dead.
-    static func multitouchServices() -> Set<UInt64> {
+    /// back is a new entry, even though it is the same trackpad: its old handles are dead. Nil when the registry
+    /// can't be read: that is not the same as no devices.
+    static func multitouchServices() -> Set<UInt64>? {
         var result = Set<UInt64>()
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &iterator) == KERN_SUCCESS else {
-            return []
+            return nil
         }
         defer { IOObjectRelease(iterator) }
         while case let service = IOIteratorNext(iterator), service != 0 {
@@ -83,6 +83,7 @@ enum MT {
         return result
     }
 
+    /// Multitouch devices that report ActuationSupported, built-in first.
     static func actuatorDevices() -> [ActuatorDevice] {
         var result: [ActuatorDevice] = []
         var iterator: io_iterator_t = 0

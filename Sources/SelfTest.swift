@@ -1700,6 +1700,30 @@ enum SelfTest {
         check("trackpads: one that turns up during the last tries gets tries of its own", opens > 3,
               "opened \(opens)× (3 is the first change and its two tries)")
 
+        // The IORegistry can't be read for a moment while a try waits: the tries go on.
+        registry = [1, 2]; startedWith = [1]
+        running = 1; opens = 0
+        var failedReads = 0
+        let flaky = TrackpadWatch(current: { if failedReads > 0 { failedReads -= 1; return nil }; return registry },
+                                  startedWith: { startedWith }, started: { running }, settle: 0.01, retries: [0.05, 0.05])
+        flaky.onChange = { opens += 1; startedWith = registry }
+        flaky.check()
+        failedReads = 1
+        spin(0.3)
+        check("trackpads: a moment the registry can't be read doesn't end the tries", opens == 3,
+              "opened \(opens)× (1 is the change itself)")
+
+        // The only trackpad switched off: no devices at all, and no tries for them.
+        registry = [1]; startedWith = [1]
+        running = 1; opens = 0
+        let gone = TrackpadWatch(current: { registry }, startedWith: { startedWith }, started: { running },
+                                 settle: 0.01, retries: [0.05, 0.05])
+        gone.onChange = { opens += 1; startedWith = registry; running = registry.count }
+        registry = []
+        gone.check()
+        spin(0.2)
+        check("trackpads: the only trackpad switched off gets no tries", opens == 1, "opened \(opens)×")
+
         // Waking opens them all while a try is still waiting: that try is skipped.
         registry = [1, 2]; startedWith = [1]
         running = 1; opens = 0
