@@ -12,6 +12,8 @@ enum SelfTest {
     }
 
     static func run() -> Int32 {
+        // A line at a time, so a check that stops the app leaves every line before it in the log.
+        setvbuf(stdout, nil, _IOLBF, 0)
         Log.echo = false
         Log.toFile = false
         gestures()
