@@ -1878,6 +1878,26 @@ enum SelfTest {
         check("gestures: a junk frame in a three-finger swipe is left out, and the swipe still thumps", swipe.swipeTicks == 1,
               "\(swipe.swipeTicks) thumps, \(swipe.vetoed) vetoed")
 
+        // Three fingers with junk in them for a while, then one frame with only two: the fingers never lifted, so
+        // the swipe goes on, and carrying on with it doesn't thump a second time.
+        let long = GestureEffect()
+        long.meaning = { _, _ in .pages }
+        long.desktopPosition = { nil }
+        var t = 0.0
+        func three(_ dx: Double, junk: Bool = false) {
+            var third = finger(3, 74 + dx, 30)
+            if junk { third.pressure = .nan }
+            long.process([finger(1, 50 + dx, 30), finger(2, 62 + dx, 34), third], now: t, surface: surface, play: false)
+            t += 0.008
+        }
+        for i in 0...30 { three(-30 * Double(i) / 30) }   // 30 mm: one thump
+        for _ in 0..<20 { three(-30, junk: true) }        // 160 ms of junk
+        long.process([finger(1, 20, 30), finger(2, 32, 34)], now: t, surface: surface, play: false)
+        t += 0.008
+        for i in 0...30 { three(-30 - 30 * Double(i) / 30) }   // 30 mm more, the third finger back
+        check("gestures: junk frames in a three-finger swipe don't end it, so it thumps once", long.swipeTicks == 1,
+              "\(long.swipeTicks) thumps")
+
         // A junk force is not learned as the click.
         let press = PressureEffect()
         press.process([Finger(id: 1, state: 4, x: 0.5, y: 0.4, size: 1, pressure: 1e30)], at: 1, surface: surface)
