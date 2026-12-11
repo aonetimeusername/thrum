@@ -159,7 +159,9 @@ final class ScrollMotionProbe {
 
     private func checkTrust(_ now: Double) -> Bool {
         if assumeTrusted { return true }
-        if !trusted || now - trustCheckedAt > 2 { trusted = trustCheck(); trustCheckedAt = now }
+        // Asked at most every 2 s either way: without access, every scroll event would otherwise ask the
+        // system on the main thread, 60–120 times a second. Access given in System Settings counts within 2 s.
+        if now - trustCheckedAt > 2 { trusted = trustCheck(); trustCheckedAt = now }
         if !trusted {
             // Without access nothing updates the verdict, so the last one must not stay: a page end would
             // otherwise keep scrolling quiet for the rest of the session.

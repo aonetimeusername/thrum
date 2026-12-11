@@ -479,6 +479,20 @@ enum SelfTest {
                   before == .stuck && p.current != .stuck, "\(before) → \(p.current)")
         }
 
+        // Without Accessibility the system is asked at most every 2 s, not on every scroll event.
+        do {
+            let p = probe(window: window, page())
+            var asks = 0
+            p.trustCheck = { asks += 1; return false }
+            var now = 900.0
+            for _ in 0..<120 { now += 1.0 / 120; p.scrolled(dx: 0, dy: -4, at: pointer, now: now) }
+            let inASecond = asks
+            now += 2.5
+            p.scrolled(dx: 0, dy: -4, at: pointer, now: now)
+            check("scroll: without Accessibility the permission is asked at most every 2 s", inASecond == 1 && asks == 2,
+                  "\(inASecond) asks in a second of scrolling, \(asks) after 2.5 s more")
+        }
+
         // Ends read from the page's structure, before any motion: a chat whose list box fills its
         // scroller, with room under the last message for the message box.
         do {
