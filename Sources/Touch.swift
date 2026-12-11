@@ -195,7 +195,14 @@ final class TrackpadWatch {
         // A notice is settling: its own check comes within `settle`. Checking now would reopen before the trackpad
         // settled and leave the notice nothing to do.
         guard noticed || pending == nil else { return }
-        guard let now = current() else { return }   // the IORegistry can't be read just now: the next check will
+        guard let now = current() else {
+            // The IORegistry can't be read just now. The minute's check leaves it to the next one; a notice would be
+            // lost that way, so it opens everything again and gets its tries.
+            guard noticed else { return }
+            Log.write("touch: the multitouch devices can't be read at a notice, opening them again")
+            reopen(then: retries)
+            return
+        }
         let before = startedWith()
         if now != before {
             Log.write("touch: trackpads changed, \(before.count) → \(now.count) multitouch devices")

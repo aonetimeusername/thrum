@@ -1737,6 +1737,18 @@ enum SelfTest {
         check("trackpads: a moment the registry can't be read doesn't end the tries", opens == 3,
               "opened \(opens)× (1 is the change itself)")
 
+        // The registry can't be read at a notice's own check: the notice isn't lost.
+        registry = [1, 2]; startedWith = [1, 2]
+        running = 1; opens = 0; failedReads = 0
+        let unread = TrackpadWatch(current: { if failedReads > 0 { failedReads -= 1; return nil }; return registry },
+                                   startedWith: { startedWith }, started: { running }, settle: 0.02, retries: [0.05, 0.05])
+        unread.onChange = { opens += 1; startedWith = registry }
+        unread.noticed()
+        failedReads = 1
+        spin(0.3)
+        check("trackpads: a notice whose check can't read the registry still opens them again", opens == 3,
+              "opened \(opens)× (3: the notice and its two tries)")
+
         // The only trackpad switched off: no devices at all, and no tries for them.
         registry = [1]; startedWith = [1]
         running = 1; opens = 0
