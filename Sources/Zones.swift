@@ -540,6 +540,10 @@ final class GameZones {
     func process(_ fingers: [Finger], at now: Double, surface: CGSize) {
         var feel: [(Waveform, Double)] = []
         lock.lock()
+        // Junk in the frame (see Finger.isSane): the whole frame is left out, as if it never came. Leaving out only
+        // the bad finger would cost it its zone, and the next frame would press whatever lies under it now (a pedal
+        // changing without a lift). Junk that keeps coming looks like no frames at all: everything goes after 0.1 s.
+        guard !fingers.contains(where: { $0.state >= 1 && $0.state <= 5 && !$0.isSane }) else { lock.unlock(); return }
         lastFrame = now
         guard _active || _previewing else {
             dots = []; levels = [:]; owner = [:]; lastPos = [:]; stick = [:]; steerSide = [:]; steerAtLock = []
@@ -554,8 +558,6 @@ final class GameZones {
         var newStick: [UUID: (x: Double, y: Double)] = [:]
         for f in fingers where f.state >= 1 && f.state <= 5 {
             let x = Double(f.x), yTop = 1 - Double(f.y)
-            // Junk in the frame (see Finger.isSane) would stick in the camera for good.
-            guard f.isSane else { continue }
             // A palm on the very edge is not a finger (it set the thumb probe off once).
             if owner[f.id] == nil, x < 0.02 || x > 0.98 || yTop < 0.015 || yTop > 0.985 { continue }
             seen.insert(f.id)

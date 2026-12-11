@@ -1717,6 +1717,29 @@ enum SelfTest {
         check("zones: a junk frame doesn't stick in the camera", r.moved.x.isFinite && r.moved.x > before && r.moved.x < 1000,
               String(format: "dx %.0f before the junk frames, %.0f after", before, r.moved.x))
 
+        // A finger holds A (the left column) and slides into the middle one (Space), then one junk frame comes.
+        // The finger keeps A: it hasn't lifted.
+        let held = GameZones()
+        let hr = ZoneRecorder()
+        held.output = hr; held.player = { _, _ in }; held.usesTimer = false
+        held.calibrate(click: 120, deep: 549)
+        held.set = ZoneSet.presets.first { $0.id == "platformer" }!.make()
+        held.setActive(true)
+        func press(_ x: Float, _ force: Float = 125) {
+            held.process([Finger(id: 1, state: 4, x: x, y: 0.5, size: 1, pressure: force)], at: hr.now, surface: surface)
+            held.tick(at: hr.now); hr.now += 0.004
+        }
+        for _ in 0..<10 { press(0.15) }
+        for i in 1...10 { press(0.15 + 0.035 * Float(i)) }
+        press(0.5, 1e30)
+        for _ in 0..<10 { press(0.5) }
+        let keyA = UInt16(kVK_ANSI_A), space = UInt16(kVK_Space)
+        let stillA = hr.log.last(where: { $0.code == keyA })?.down == true
+        let spaceDown = hr.log.contains { $0.code == space && $0.down }
+        held.setActive(false)
+        check("zones: a junk frame doesn't take a finger off its zone", stillA && !spaceDown,
+              "A still held \(stillA), Space pressed \(spaceDown)")
+
         let cx = 62.4, cy = 38.4
         let pinch = GestureEffect()
         var ticksBefore = 0
