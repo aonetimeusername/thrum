@@ -1486,7 +1486,7 @@ enum SelfTest {
     /// an .exe have no 1.1.1 key.
     private static func zonesFrom111() {
         let wine = "org.winehq.wine"
-        let copy = "/Users/me/Library/Application Support/Uncork/Counter-Strike 2"
+        let copy = "/Volumes/Games/Uncork/Counter-Strike 2"
         func legacy(_ exe: String) -> String? { ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: ["C:\\Games\\" + exe]) }
         let old = ZoneApp(id: "wine:Counter-Strike 2", name: "Counter-Strike 2")
         let other = ZoneApp(id: "com.example.game", name: "Other")
@@ -1495,7 +1495,7 @@ enum SelfTest {
         let launcher = ZoneApp.entry(in: remembered, key: "wine:launcher.exe", legacy: legacy("launcher.exe"))
         let forgotten = ZoneApp.forgetting(remembered + [ZoneApp(id: "wine:cs2.exe", name: "Counter-Strike 2")],
                                            key: "wine:cs2.exe", legacy: legacy("cs2.exe"))
-        let steam = ZoneApp.legacyKey(bundleID: wine, executable: "/Users/me/Uncork/Steam", arguments: ["C:\\Games\\cs2.exe"])
+        let steam = ZoneApp.legacyKey(bundleID: wine, executable: "/Volumes/Games/Uncork/Steam", arguments: ["C:\\Games\\cs2.exe"])
         let noExe = ZoneApp.legacyKey(bundleID: wine, executable: copy, arguments: [])
         check("zones: a Wine game remembered by 1.1.1 still switches the zones on, and ⌃⌥G forgets it by both keys",
               game == old && launcher == old && forgotten == [other] && steam == nil && noExe == nil,
@@ -1577,7 +1577,7 @@ enum SelfTest {
         let twoGames = ZoneApp.clashes([row("wine:game.exe", exe: "C:\\Games\\One\\Game.exe", loader: "/Apps/Steam"),
                                         row("wine:game.exe", exe: "C:\\Games\\Two\\Game.exe", loader: "/Apps/Steam")])
         let oneGame = ZoneApp.clashes([row("wine:foo.exe", exe: "C:\\Games\\Foo\\Foo.exe", loader: "/Apps/Foo"),
-                                       row("wine:foo.exe", exe: "/Users/me/Bottle/drive_c/Games/Foo/foo.EXE", loader: "/Apps/Foo 2")])
+                                       row("wine:foo.exe", exe: "/Volumes/Games/Bottle/drive_c/Games/Foo/foo.EXE", loader: "/Apps/Foo 2")])
         check("zones: --zone-apps sees two games behind one .exe name, and one game from two loaders as one",
               twoGames.count == 1 && oneGame.isEmpty, "two games: \(twoGames.count) clash, one game: \(oneGame.count) clash")
     }
