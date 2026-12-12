@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.4 (12 December 2026)
+
+- Thrum now picks up a Magic Trackpad switched on or reconnected after it started, within a couple of seconds. It used to look for trackpads only at launch and after sleep, so until the next sleep it didn't notice touches on such a trackpad. If no trackpad was there at launch, the panel said it found no Force Touch trackpad until you restarted Thrum. A trackpad that doesn't start the moment it turns up gets two more tries within about ten seconds. `Thrum --trackpads [seconds]` lists the trackpads Thrum sees and, given seconds, keeps watching them that long.
+- Going straight from one remembered game to another now lets go of everything the zones held in the first one.
+- Wine games remembered in 1.1.1 switch the zones on again. Since 1.1.2 Thrum knows such a game by its .exe, so the 1.1.1 entry matched nothing. Now it matches again for a game started from its own loader copy, and ⌃⌥G forgets the game whichever way it was remembered.
+- The zones editor takes Shift, Control, Option and Command as a zone's key, left and right apart.
+- In the zones editor, picking another section while a key field waits for a key now ends the wait, so the key no longer lands in the section that was open before.
+- Sand comes back when the pointer leaves a screen edge while your finger keeps moving. Before, it stayed quiet until the finger stopped or lifted.
+- After ten minutes of sand within half an hour, the motor now gets half as many pulses as well as half the grains. Before, the pulses dropped by only a quarter to two fifths, least of all on fast moves.
+- Press travel: on a slow press, a step reached while the one before it was still being confirmed is no longer lost. On a quick deep press, no step plays after the deep click's thud, and steps still waiting don't play once press travel is switched off.
+- If beat haptics can't start, a settings change tries again only after 10 seconds, and switching them off and on tries at once. Before, every settings change tried again. If the trackpad speaker can't start, its switch turns off and the reason stays below it.
+- Updates: an update found once stays in the panel after a failed check and after a restart. Thrum checks once a day while it runs, even on a Mac that never sleeps, and retries about an hour after a failed check. After waking it waits 30 seconds for the network. The answer to Check for updates now stays for a minute.
+- Without Accessibility, scrolling no longer checks with macOS on every scroll step, only every two seconds. Switched off, Thrum no longer looks at the page or the button under the pointer.
+- `Thrum --zone-apps` compares the whole .exe path. It no longer misses two games that share an .exe name, or flags one game started from two loader copies.
+
 ## 1.1.3 (10 December 2026)
 
 - No more crash on a Mac without a Force Touch trackpad. Since 1.0 Thrum quit at launch there; now it starts and its panel says it found no Force Touch trackpad. The same crash could hit a desktop Mac whose Magic Trackpad wasn't connected yet when Thrum started or woke from sleep.
